@@ -7,8 +7,7 @@ publish = false
 [features]
 default = ["app"]
 # The window and its commands. The command-line scanner turns this off.
-app = ["dep:tauri", "dep:tauri-build", "dep:qrcode", "tokio/time", "tokio/macros", "dep:tauri-plugin-single-instance", "dep:objc2-foundation"]
-tauri-plugin-single-instance = ["dep:tauri-plugin-single-instance"]
+app = ["dep:tauri", "dep:tauri-build", "dep:qrcode", "tokio/time", "tokio/macros", "dep:tauri-plugin-single-instance", "dep:objc2-foundation", "dep:btleplug", "dep:futures"]
 
 [[bin]]
 name = "proximity-master"
@@ -16,6 +15,8 @@ path = "src/main.rs"
 required-features = ["app"]
 
 [dependencies]
+btleplug = { version = "0.13.7", optional = true }
+futures = { version = "0.3", optional = true }
 chrono = { version = "0.4", features = ["serde"] }
 getrandom = "0.4.4"
 log = "0.4.35"

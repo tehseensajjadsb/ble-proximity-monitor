@@ -1,6 +1,7 @@
-//! How sightings reach the engine and statuses reach phones. The real
-//! Bluetooth implementation belongs to milestone 4.
+//! How sightings reach the engine and statuses reach phones.
 
+#[cfg(feature = "app")]
+pub mod ble;
 #[cfg(any(test, debug_assertions))]
 pub mod sim;
 

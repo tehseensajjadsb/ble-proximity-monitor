@@ -1,10 +1,10 @@
 //! The Tauri commands. Each is a thin wrapper around the engine.
 
 use serde::Serialize;
-use tauri::State;
+use tauri::{Manager as _, State};
 
 use super::views::{self, AlertView, LiveRow, SettingsView, UserView, VisitQuery, VisitView};
-use crate::app::AppState;
+use crate::app::{AppState, StartupError};
 use crate::engine::{EngineError, Registration};
 use crate::store::format_time;
 
@@ -127,8 +127,21 @@ pub fn set_settings(state: State<'_, AppState>, settings: SettingsView) -> Answe
 }
 
 #[tauri::command]
-pub fn has_simulator() -> bool {
-    cfg!(debug_assertions)
+pub fn has_simulator(app: tauri::AppHandle) -> bool {
+    #[cfg(debug_assertions)]
+    {
+        app.try_state::<AppState>().is_some_and(|s| s.sim.is_some())
+    }
+    #[cfg(not(debug_assertions))]
+    {
+        let _ = app;
+        false
+    }
+}
+
+#[tauri::command]
+pub fn startup_error(app: tauri::AppHandle) -> Option<String> {
+    app.try_state::<StartupError>().map(|e| e.0.clone())
 }
 
 /// Controls for the simulated phones, in development builds only.
@@ -141,6 +154,12 @@ pub mod simulator {
     use crate::app::AppState;
     use crate::protocol::{parse_device_id, to_hex};
     use crate::transport::Handle;
+    use crate::transport::sim::SimTransport;
+
+    fn sim<'a>(state: &'a State<'_, AppState>) -> Answer<&'a SimTransport> {
+        let sim = state.sim.as_deref();
+        sim.ok_or_else(|| "the simulator is not running".into())
+    }
 
     #[derive(Serialize)]
     #[serde(rename_all = "camelCase")]
@@ -161,9 +180,8 @@ pub mod simulator {
     }
 
     #[tauri::command]
-    pub fn sim_get(state: State<'_, AppState>) -> SimView {
-        let phones = state
-            .sim
+    pub fn sim_get(state: State<'_, AppState>) -> Answer<SimView> {
+        let phones = sim(&state)?
             .phones()
             .into_iter()
             .map(|(handle, p)| SimPhoneView {
@@ -179,10 +197,10 @@ pub mod simulator {
                 }),
             })
             .collect();
-        SimView {
-            bluetooth_on: state.sim.bluetooth_on(),
+        Ok(SimView {
+            bluetooth_on: sim(&state)?.bluetooth_on(),
             phones,
-        }
+        })
     }
 
     /// A new simulated phone holding this ID, as if it had scanned the code.
@@ -191,25 +209,33 @@ pub mod simulator {
         let id = parse_device_id(&device_id).ok_or("a device ID is 12 lowercase hex characters")?;
         let mut instance = [0u8; 4];
         getrandom::fill(&mut instance).map_err(|e| e.to_string())?;
-        state.sim.add_phone(id, instance, -60);
+        sim(&state)?.add_phone(id, instance, -60);
         Ok(())
     }
 
     #[tauri::command]
-    pub fn sim_update(state: State<'_, AppState>, handle: String, rssi: i16, silent: bool) {
-        state.sim.update(&Handle(handle), |p| {
+    pub fn sim_update(
+        state: State<'_, AppState>,
+        handle: String,
+        rssi: i16,
+        silent: bool,
+    ) -> Answer<()> {
+        sim(&state)?.update(&Handle(handle), |p| {
             p.rssi = rssi.clamp(-100, -20);
             p.silent = silent;
         });
+        Ok(())
     }
 
     #[tauri::command]
-    pub fn sim_duplicate(state: State<'_, AppState>, handle: String) {
-        state.sim.duplicate(&Handle(handle));
+    pub fn sim_duplicate(state: State<'_, AppState>, handle: String) -> Answer<()> {
+        sim(&state)?.duplicate(&Handle(handle));
+        Ok(())
     }
 
     #[tauri::command]
-    pub fn sim_bluetooth(state: State<'_, AppState>, on: bool) {
-        state.sim.set_bluetooth(on);
+    pub fn sim_bluetooth(state: State<'_, AppState>, on: bool) -> Answer<()> {
+        sim(&state)?.set_bluetooth(on);
+        Ok(())
     }
 }

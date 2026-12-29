@@ -1,6 +1,6 @@
 //! The window: opens the database, runs the engine and feeds it from the
-//! transport. Development builds use the simulator; real Bluetooth is
-//! milestone 4.
+//! transport. Development builds started with `--simulator` use simulated
+//! phones instead of Bluetooth.
 
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
@@ -14,15 +14,20 @@ use crate::engine::{Action, Engine};
 use crate::runtime::Runtime;
 use crate::shell;
 use crate::store::{DATABASE_FILE, Store};
-use crate::transport::TransportEvent;
+use crate::transport::ble::BleTransport;
+use crate::transport::{Transport, TransportEvent};
 
 pub type Shared = Runtime<SystemClock>;
 
 pub struct AppState {
     shared: Arc<Mutex<Shared>>,
+    /// Set only when running on simulated phones.
     #[cfg(debug_assertions)]
-    pub sim: Arc<crate::transport::sim::SimTransport>,
+    pub sim: Option<Arc<crate::transport::sim::SimTransport>>,
 }
+
+/// Why the app could not start, for the window to show.
+pub struct StartupError(pub String);
 
 impl AppState {
     pub fn lock(&self) -> MutexGuard<'_, Shared> {
@@ -46,7 +51,10 @@ pub fn run() {
                 window.set_title(&branding().app_name)?;
             }
             shell::set_up(app.handle());
-            start(app.handle())?;
+            if let Err(error) = start(app.handle()) {
+                eprintln!("could not start: {error}");
+                app.manage(StartupError(error.to_string()));
+            }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -63,6 +71,7 @@ pub fn run() {
             handlers::get_settings,
             handlers::set_settings,
             handlers::has_simulator,
+            handlers::startup_error,
             #[cfg(debug_assertions)]
             handlers::simulator::sim_get,
             #[cfg(debug_assertions)]
@@ -91,9 +100,10 @@ pub fn run() {
 }
 
 fn start(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
+    let simulate = cfg!(debug_assertions) && std::env::args().any(|a| a == "--simulator");
     let mut folder = app.path().app_data_dir()?;
     // Simulated users and history never mix with real ones.
-    if cfg!(debug_assertions) {
+    if simulate {
         folder.push("simulator");
     }
     std::fs::create_dir_all(&folder)?;
@@ -101,8 +111,7 @@ fn start(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
     let shared = Arc::new(Mutex::new(Runtime::new(Engine::new(store, SystemClock)?)));
 
     #[cfg(debug_assertions)]
-    {
-        use crate::transport::Transport as _;
+    if simulate {
         use crate::transport::sim::SimTransport;
 
         let mut sim = SimTransport::default();
@@ -111,7 +120,7 @@ fn start(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
         sim.set_bluetooth(true);
         app.manage(AppState {
             shared: shared.clone(),
-            sim: sim.clone(),
+            sim: Some(sim.clone()),
         });
         let advertiser = sim.clone();
         tauri::async_runtime::spawn(async move {
@@ -122,23 +131,30 @@ fn start(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
             }
         });
         tauri::async_runtime::spawn(run_engine(app.clone(), shared, sim, events));
+        return Ok(());
     }
-    // No transport yet in release builds, so the screens say scanning stopped.
-    #[cfg(not(debug_assertions))]
-    app.manage(AppState { shared });
+
+    let (mut ble, radio) = BleTransport::new();
+    let events = ble.events().ok_or("Bluetooth has no events")?;
+    app.manage(AppState {
+        shared: shared.clone(),
+        #[cfg(debug_assertions)]
+        sim: None,
+    });
+    tauri::async_runtime::spawn(radio);
+    tauri::async_runtime::spawn(run_engine(app.clone(), shared, Arc::new(ble), events));
     Ok(())
 }
 
 /// Feeds the engine from a transport, delivers statuses and tells the screens
 /// when to refresh.
-#[cfg_attr(not(debug_assertions), expect(dead_code, reason = "no transport yet"))]
 async fn run_engine<T>(
     app: AppHandle,
     shared: Arc<Mutex<Shared>>,
     transport: Arc<T>,
     mut events: tokio::sync::mpsc::UnboundedReceiver<TransportEvent>,
 ) where
-    T: crate::transport::Transport + Send + Sync + 'static,
+    T: Transport + Send + Sync + 'static,
 {
     let mut every = tokio::time::interval(Duration::from_secs(1));
     // After a stall, carry on; do not replay the missed seconds.
@@ -164,7 +180,7 @@ fn perform<T>(
     transport: &Arc<T>,
     actions: Vec<Action>,
 ) where
-    T: crate::transport::Transport + Send + Sync + 'static,
+    T: Transport + Send + Sync + 'static,
 {
     for action in actions {
         match action {

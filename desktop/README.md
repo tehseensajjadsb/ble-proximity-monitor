@@ -1,11 +1,12 @@
 # Desktop app
 
-Milestones 1 to 3 are built: the engine in `src-tauri/`, a window with the five
-screens in `src/`, the tray, and handling of interruptions. **The app does not use Bluetooth yet** (milestones 4 and
-5); development builds run on simulated phones. `feasibility/` is the
-command-line scanner from milestone 0.
+Milestones 1 to 5 are built: the engine in `src-tauri/`, a window with the five
+screens in `src/`, the tray, handling of interruptions, and real Bluetooth
+scanning, registration and status writes. **Real Bluetooth has not yet been
+tested with a phone in this app.** `feasibility/` is the command-line scanner
+from milestone 0.
 
-## Running with the simulator
+## Running
 
 Needs Rust and Node 22.12 or later (`.nvmrc`; `nvm use` picks it up).
 
@@ -15,8 +16,15 @@ If the shell cannot find `cargo` (`failed to run 'cargo metadata'`), run
 ```sh
 cd desktop
 npm install
-npm run tauri dev
+npm run tauri dev   # real Bluetooth
+npm run sim         # simulated phones
 ```
+
+On macOS the terminal needs Bluetooth permission (System Settings > Privacy &
+Security > Bluetooth). The database is `master.db` in the app data folder
+(`~/Library/Application Support/dev.proximity.master/` on macOS).
+
+### With the simulator
 
 1. On **Users**, add a name. A QR code appears for 2 minutes.
 2. Choose **Scan with a simulated phone**.
@@ -24,8 +32,26 @@ npm run tauri dev
 4. On **Simulator**, change the signal, silence the phone, duplicate it or turn
    Bluetooth off.
 
-Development data is kept in a `simulator` folder inside the app data folder, so
-it never mixes with real history.
+Simulated data is kept in a `simulator` folder inside the app data folder, so it
+never mixes with real history. The simulator exists in development builds only.
+
+## Testing with a real phone
+
+Stop the command-line scanner first, so only one computer program writes to the
+phone.
+
+1. Run `npm run tauri dev`. No warning banner should show.
+2. On **Users**, add a name and scan the QR code with the phone. Expected: the
+   app says the user is registered, and the phone shows "Registered".
+3. **Live** shows Present. If it stays Away, compare the signal there with
+   **Enter signal** on Settings (-70 dBm) and lower that setting if needed.
+4. Carry the phone out of range for two minutes, then come back. Expected:
+   **History** shows two visits.
+5. **Block now** on Users, keeping the phone nearby. Expected: the phone says it
+   is no longer registered, and Alerts shows a blacklisted phone heard.
+6. Turn the Mac's Bluetooth off, then on. Expected: a banner appears, then goes.
+
+If something differs, send back the terminal output and what the screens show.
 
 ## Tests
 
@@ -60,7 +86,7 @@ bundle identifier and database name do not change.
 
 ## Not done yet
 
-- Real Bluetooth. A release build shows "Scanning has stopped".
+- Checks on Windows and Linux (milestone 6).
 - Installers have not been built on any OS.
 
 ## Milestone 1
@@ -70,7 +96,7 @@ bundle identifier and database name do not change.
 | `protocol` | Frames, QR payload and status bytes |
 | `store` | SQLite schema, migrations and the queries for the screens |
 | `engine` | Registration, presence, conflicts, blacklist, sleep and crash handling, and which status to send |
-| `transport` | The interface to Bluetooth, and the simulator (debug builds only) |
+| `transport` | The interface, real Bluetooth (`ble`) and the simulator (debug builds only) |
 
 Acceptance tests 1 to 14 of the spec are automated.
 

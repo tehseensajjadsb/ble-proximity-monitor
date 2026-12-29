@@ -22,6 +22,9 @@
   let scan = $state<ScanState>('scanning');
   let simulator = $state(false);
   let failure = $state<string | null>(null);
+  /** Set when the app could not open its data. Nothing else works then. */
+  let broken = $state<string | null>(null);
+  api.startupError().then((message) => (broken = message));
 
   document.title = branding.appName;
   api.hasSimulator().then((has) => (simulator = has));
@@ -40,6 +43,12 @@
   });
 </script>
 
+{#if broken}
+  <main>
+    <p class="banner" role="alert">⚠ {branding.appName} could not start, so nothing is being logged: {broken}</p>
+    <p>Fix the cause, for example by freeing disk space, then quit and open the app again.</p>
+  </main>
+{:else}
 <nav>
   <div class="brand">
     <strong>{branding.appName}</strong>
@@ -69,3 +78,4 @@
   {:else if screen === 'Settings'}<Settings />
   {:else}<Simulator />{/if}
 </main>
+{/if}

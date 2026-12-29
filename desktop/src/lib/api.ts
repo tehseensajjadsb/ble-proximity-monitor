@@ -88,6 +88,7 @@ export const api = {
   settings: () => invoke<Settings>('get_settings'),
   saveSettings: (settings: Settings) => invoke<void>('set_settings', { settings }),
   hasSimulator: () => invoke<boolean>('has_simulator'),
+  startupError: () => invoke<string | null>('startup_error'),
   sim: () => invoke<Sim>('sim_get'),
   simAdd: (deviceId: string) => invoke<void>('sim_add', { deviceId }),
   simUpdate: (handle: string, rssi: number, silent: boolean) =>

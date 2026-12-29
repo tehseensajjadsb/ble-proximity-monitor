@@ -5,6 +5,7 @@ use tauri::menu::{Menu, MenuItem};
 use tauri::tray::TrayIconBuilder;
 use tauri::{AppHandle, Manager as _, Window, WindowEvent};
 
+use crate::app::AppState;
 use crate::branding::branding;
 
 /// Whether there is a tray to hide into.
@@ -50,6 +51,10 @@ pub fn show_window(app: &AppHandle) {
 
 /// Closing the window hides it, and scanning carries on.
 pub fn on_window_event(window: &Window, event: &WindowEvent) {
+    // Nothing is running after a failed start, so closing may as well quit.
+    if window.try_state::<AppState>().is_none() {
+        return;
+    }
     if let WindowEvent::CloseRequested { api, .. } = event {
         api.prevent_close();
         let has_tray = window.try_state::<HasTray>().is_some_and(|t| t.0);
