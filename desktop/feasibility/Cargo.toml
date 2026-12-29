@@ -1,0 +1,12 @@
+[package]
+name = "proximity-feasibility"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+btleplug = "0.13.7"
+chrono = "0.4.46"
+futures = "0.3.34"
+tokio = { version = "1.55.1", features = ["macros", "rt-multi-thread", "sync", "time", "io-std", "io-util", "signal"] }
+uuid = "1.30.0"
