@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use btleplug::api::{Central, CentralEvent, Manager as _, Peripheral as _, WriteType};
 use btleplug::platform::{Adapter, Manager, Peripheral, PeripheralId};
-use tokio::time::timeout;
+use tokio::time::{Instant, sleep, timeout};
 
 use crate::protocol::{Frame, STATUS_CHARACTERISTIC_UUID, STATUS_SERVICE_UUID, Status};
 
@@ -71,8 +71,21 @@ pub async fn write_status(
     id: &PeripheralId,
     status: Status,
 ) -> Result<(), String> {
-    let peripheral = adapter.peripheral(id).await.map_err(|e| e.to_string())?;
-    let result = match timeout(WRITE_TIMEOUT, connect_and_write(&peripheral, status)).await {
+    let started = Instant::now();
+    // btleplug forgets a peripheral when it disconnects, until it is heard
+    // again. A write that follows another closely has to wait for that.
+    let peripheral = timeout(WRITE_TIMEOUT, async {
+        loop {
+            if let Ok(peripheral) = adapter.peripheral(id).await {
+                break peripheral;
+            }
+            sleep(Duration::from_millis(200)).await;
+        }
+    })
+    .await
+    .map_err(|_| "the phone was not heard again in time".to_string())?;
+    let remaining = WRITE_TIMEOUT.saturating_sub(started.elapsed());
+    let result = match timeout(remaining, connect_and_write(&peripheral, status)).await {
         Ok(result) => result,
         Err(_) => Err(format!("timed out after {} s", WRITE_TIMEOUT.as_secs())),
     };
