@@ -8,18 +8,18 @@ use std::collections::BTreeMap;
 use std::fs::File;
 use std::io::Write as _;
 use std::process::ExitCode;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use btleplug::api::{Central as _, CentralEvent, CentralState, ScanFilter};
 use btleplug::platform::{Adapter, PeripheralId};
 use chrono::{DateTime, SecondsFormat, TimeDelta, Utc};
 use futures::StreamExt as _;
 use tokio::io::{AsyncBufReadExt as _, BufReader};
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, watch};
 use tokio::time::{MissedTickBehavior, interval};
 
 use protocol::{Status, parse_device_id, to_hex};
-use stats::{Track, summarise_rssi};
+use stats::{GapCheck, SourceChange, Sources, Stamp, Track, gap_check, summarise_rssi};
 
 /// How long `mark` collects signal readings.
 const MARK_LENGTH: TimeDelta = TimeDelta::seconds(30);
@@ -87,10 +87,12 @@ fn seconds(delta: TimeDelta) -> String {
 
 struct Phone {
     track: Track,
-    peripheral: PeripheralId,
-    last_seen: DateTime<Utc>,
+    /// The peripheral heard last, which a status write connects back to.
+    peripheral: watch::Sender<PeripheralId>,
+    sources: Sources<PeripheralId>,
+    last_seen: Stamp,
     /// Set after a status write, until the phone is heard again.
-    disconnected_at: Option<DateTime<Utc>>,
+    after_write: Option<(Stamp, &'static str)>,
 }
 
 struct Mark {
@@ -99,8 +101,8 @@ struct Mark {
     readings: BTreeMap<PhoneKey, Vec<i16>>,
 }
 
-#[derive(Default)]
 struct Scanner {
+    started: Instant,
     phones: BTreeMap<PhoneKey, Phone>,
     mark: Option<Mark>,
     /// Advertisements from any device since the last heartbeat. Only counted,
@@ -110,37 +112,76 @@ struct Scanner {
 }
 
 impl Scanner {
-    fn record(&mut self, log: &mut Log, now: DateTime<Utc>, sighting: ble::Sighting) {
+    fn new() -> Self {
+        Self {
+            started: Instant::now(),
+            phones: BTreeMap::new(),
+            mark: None,
+            heard_since_heartbeat: 0,
+            sleeps: 0,
+        }
+    }
+
+    fn stamp(&self) -> Stamp {
+        Stamp {
+            wall: Utc::now(),
+            uptime: TimeDelta::from_std(self.started.elapsed()).unwrap_or(TimeDelta::MAX),
+        }
+    }
+
+    fn record(&mut self, log: &mut Log, sighting: ble::Sighting) {
+        let stamp = self.stamp();
+        let now = stamp.wall;
         let key = (sighting.frame.device_id, sighting.frame.instance_id);
         log.line(now, &format!("{} rssi={} dBm", name(key), sighting.rssi));
 
         if let Some(phone) = self.phones.get_mut(&key) {
-            if let Some(gap) = phone.track.sighting(now) {
+            if let Some(gap) = phone.track.sighting(stamp) {
                 log.line(
                     now,
                     &format!("GAP of {} ended for {}", seconds(gap), name(key)),
                 );
             }
-            if let Some(at) = phone.disconnected_at.take() {
-                let waited = seconds(now - at);
-                log.line(
-                    now,
-                    &format!("first sighting after the status write: {waited}"),
-                );
+            if let Some((at, write)) = phone.after_write.take() {
+                let waited = seconds(stamp.since(at));
+                log.line(now, &format!("first sighting after the {write}: {waited}"));
             }
-            phone.peripheral = sighting.peripheral;
-            phone.last_seen = now;
+            let source = sighting.peripheral.clone();
+            match phone.sources.heard(source.clone()) {
+                SourceChange::Same => {}
+                SourceChange::New => log.line(
+                    now,
+                    &format!("{} is now heard from peripheral {source}", name(key)),
+                ),
+                // Once is enough to say; the summary has the count.
+                SourceChange::Returned if phone.sources.returns == 1 => log.line(
+                    now,
+                    &format!(
+                        "WARNING: two transmitters are sending {}; stop the other one and repeat",
+                        name(key)
+                    ),
+                ),
+                SourceChange::Returned => {}
+            }
+            phone.peripheral.send_replace(sighting.peripheral);
+            phone.last_seen = stamp;
         } else {
             if self.phones.keys().any(|k| k.0 == key.0) {
                 log.line(now, "WARNING: this device ID now has a second instance ID");
             }
+            let source = sighting.peripheral;
+            log.line(
+                now,
+                &format!("{} is first heard from peripheral {source}", name(key)),
+            );
             self.phones.insert(
                 key,
                 Phone {
-                    track: Track::new(now),
-                    peripheral: sighting.peripheral,
-                    last_seen: now,
-                    disconnected_at: None,
+                    track: Track::new(stamp),
+                    peripheral: watch::Sender::new(source.clone()),
+                    sources: Sources::new(source),
+                    last_seen: stamp,
+                    after_write: None,
                 },
             );
         }
@@ -150,12 +191,14 @@ impl Scanner {
         }
     }
 
-    fn summary(&self, log: &mut Log, now: DateTime<Utc>) {
+    fn summary(&self, log: &mut Log) {
+        let stamp = self.stamp();
+        let now = stamp.wall;
         if self.phones.is_empty() {
             log.line(now, "SUMMARY: no valid frames received");
         }
         for (&key, phone) in &self.phones {
-            let s = phone.track.summary(now);
+            let s = phone.track.summary(stamp);
             log.line(
                 now,
                 &format!(
@@ -169,6 +212,23 @@ impl Scanner {
                     seconds(s.since_last),
                 ),
             );
+            let verdict = match gap_check(&s, self.sleeps, phone.sources.returns) {
+                GapCheck::Met => "met",
+                GapCheck::NotMet => "NOT met",
+                GapCheck::TooShort => "not shown, the run is shorter than 180 min",
+                GapCheck::Invalid => "run not valid, repeat it",
+            };
+            log.line(now, &format!("GAP CHECK {}: {verdict}", name(key)));
+            if phone.sources.returns > 0 {
+                log.line(
+                    now,
+                    &format!(
+                        "SUMMARY {}: switched back to an earlier peripheral {} time(s)",
+                        name(key),
+                        phone.sources.returns
+                    ),
+                );
+            }
         }
         if self.sleeps > 0 {
             let text = format!(
@@ -179,13 +239,15 @@ impl Scanner {
         }
     }
 
-    fn heartbeat(&mut self, log: &mut Log, now: DateTime<Utc>) {
+    fn heartbeat(&mut self, log: &mut Log) {
+        let stamp = self.stamp();
+        let now = stamp.wall;
         let mut text = format!(
             "scanner alive: {} advertisement events from all devices since the last check",
             self.heard_since_heartbeat
         );
         for (&key, phone) in &self.phones {
-            let s = phone.track.summary(now);
+            let s = phone.track.summary(stamp);
             text += &format!(
                 "; {} last heard {} ago, longest gap {}",
                 name(key),
@@ -228,7 +290,7 @@ impl Scanner {
     fn latest(&mut self) -> Option<(PhoneKey, &mut Phone)> {
         self.phones
             .iter_mut()
-            .max_by_key(|(_, phone)| phone.last_seen)
+            .max_by_key(|(_, phone)| phone.last_seen.wall)
             .map(|(&key, phone)| (key, phone))
     }
 }
@@ -236,7 +298,7 @@ impl Scanner {
 struct WriteDone {
     key: PhoneKey,
     status: Status,
-    result: Result<(), String>,
+    outcome: ble::WriteOutcome,
 }
 
 fn start_write(
@@ -246,7 +308,8 @@ fn start_write(
     status: Status,
     done: &mpsc::Sender<WriteDone>,
 ) -> bool {
-    let now = Utc::now();
+    let stamp = scanner.stamp();
+    let now = stamp.wall;
     let Some((key, phone)) = scanner.latest() else {
         log.line(
             now,
@@ -254,20 +317,20 @@ fn start_write(
         );
         return false;
     };
-    let age = seconds(now - phone.last_seen);
+    let age = seconds(stamp.since(phone.last_seen));
     log.line(
         now,
         &format!("writing {status:?} to {} (heard {age} ago)", name(key)),
     );
-    let (adapter, peripheral, done) = (adapter.clone(), phone.peripheral.clone(), done.clone());
+    let (adapter, peripheral, done) = (adapter.clone(), phone.peripheral.subscribe(), done.clone());
     tokio::spawn(async move {
-        let result = ble::write_status(&adapter, &peripheral, status).await;
+        let outcome = ble::write_status(&adapter, peripheral, status).await;
         // The receiver only goes away when the program is stopping.
         let _ = done
             .send(WriteDone {
                 key,
                 status,
-                result,
+                outcome,
             })
             .await;
     });
@@ -300,7 +363,8 @@ async fn run(options: Options) -> Result<(), String> {
     );
     println!("{HELP}");
 
-    let mut scanner = Scanner::default();
+    let mut scanner = Scanner::new();
+    let mut failure = None;
     let mut lines = BufReader::new(tokio::io::stdin()).lines();
     let mut input_open = true;
     let (done_tx, mut done_rx) = mpsc::channel(1);
@@ -317,7 +381,10 @@ async fn run(options: Options) -> Result<(), String> {
             _ = &mut ctrl_c => break,
             event = events.next() => {
                 let Some(event) = event else {
-                    return Err("the Bluetooth event stream ended".into());
+                    let message = "the Bluetooth event stream ended";
+                    log.line(Utc::now(), &format!("ERROR: {message}"));
+                    failure = Some(message.to_string());
+                    break;
                 };
                 match event {
                     CentralEvent::StateUpdate(state) => {
@@ -332,7 +399,7 @@ async fn run(options: Options) -> Result<(), String> {
                         scanner.heard_since_heartbeat += 1;
                         for sighting in ble::sightings(&adapter, event).await {
                             if options.device.is_none_or(|d| d == sighting.frame.device_id) {
-                                scanner.record(&mut log, Utc::now(), sighting);
+                                scanner.record(&mut log, sighting);
                             }
                         }
                     }
@@ -363,7 +430,7 @@ async fn run(options: Options) -> Result<(), String> {
                         writing = start_write(&mut scanner, &mut log, &adapter, status, &done_tx);
                     }
                 } else if line == "summary" {
-                    scanner.summary(&mut log, Utc::now());
+                    scanner.summary(&mut log);
                 } else if line == "quit" {
                     break;
                 } else if let Some(label) = line.strip_prefix("mark ") {
@@ -380,14 +447,31 @@ async fn run(options: Options) -> Result<(), String> {
             }
             Some(done) = done_rx.recv() => {
                 writing = false;
-                let now = Utc::now();
-                match done.result {
-                    Ok(()) => log.line(now, &format!(
-                        "status {:?} written and acknowledged; check the phone's log", done.status)),
-                    Err(e) => log.line(now, &format!("status {:?} NOT written: {e}", done.status)),
+                let stamp = scanner.stamp();
+                let now = stamp.wall;
+                let status = done.status;
+                let write = match done.outcome.result {
+                    Ok(()) => {
+                        log.line(now, &format!(
+                            "status {status:?} written and acknowledged; check the phone's log"));
+                        Some("status write")
+                    }
+                    Err(ble::WriteError::NotSent(e)) => {
+                        log.line(now, &format!("status {status:?} NOT sent: {e}"));
+                        Some("failed status write")
+                    }
+                    Err(ble::WriteError::Unconfirmed(e)) => {
+                        log.line(now, &format!(
+                            "status {status:?} NOT acknowledged, but the phone may have received it; \
+                             check its log: {e}"));
+                        Some("unconfirmed status write")
+                    }
+                };
+                if let Some(e) = done.outcome.disconnect_error {
+                    log.line(now, &format!("WARNING: disconnect failed: {e}"));
                 }
-                if let Some(phone) = scanner.phones.get_mut(&done.key) {
-                    phone.disconnected_at = Some(now);
+                if let (Some(write), Some(phone)) = (write, scanner.phones.get_mut(&done.key)) {
+                    phone.after_write = Some((stamp, write));
                 }
             }
             _ = tick.tick() => {
@@ -400,17 +484,17 @@ async fn run(options: Options) -> Result<(), String> {
                 last_tick = now;
                 scanner.finish_mark(&mut log, now);
                 if now - last_heartbeat >= TimeDelta::seconds(60) {
-                    scanner.heartbeat(&mut log, now);
+                    scanner.heartbeat(&mut log);
                     last_heartbeat = now;
                 }
             }
         }
     }
 
-    scanner.summary(&mut log, Utc::now());
+    scanner.summary(&mut log);
     let _ = adapter.stop_scan().await;
     log.line(Utc::now(), "scan stopped");
-    Ok(())
+    failure.map_or(Ok(()), Err)
 }
 
 #[tokio::main]

@@ -56,6 +56,11 @@ It prints every valid frame and writes the same lines to a log file
 | `summary` | Longest gap and gap count so far |
 | `quit` or Ctrl-C | Prints the summary and stops |
 
+The summary ends with a `GAP CHECK` line for each phone. It covers only the
+3-hour gap requirement, not the rest of milestone 0: `met`, `NOT met`, `not
+shown` (shorter than 180 min), or `run not valid` (the Mac slept, or two
+transmitters sent the same ID).
+
 The frames scroll quickly. Just type the command and press Return.
 
 ## Milestone 0 hardware test
@@ -93,6 +98,9 @@ signal strength, but not that the phone app receives a status.
 
 Do this as a separate run so that moving around in run A does not affect it.
 
+Nothing else may broadcast the test ID during the run, including nRF Connect on
+any device. It would fill the phone's gaps.
+
 1. Plug the Mac into power and leave the lid open.
 2. Charge the phone first, then **unplug it**, start broadcasting, lock it and
    leave it still, within range.
@@ -106,8 +114,12 @@ Do this as a separate run so that moving around in run A does not affect it.
 5. Without unlocking or moving the phone, type `replaced`, wait for the result,
    then `quit`. This checks a write after a long lock.
 
-Expected in the final `SUMMARY` line: `observed` of at least 180 min and
-`gaps of 60 s or more: 0`.
+Expected: `GAP CHECK ...: met`, and `scan stopped` as the last line.
+
+The run started on 2026-12-29 at 18:46 UTC uses an earlier build with no `GAP
+CHECK` line. For that run, check by hand: `observed` at least 180 min, `gaps of
+60 s or more: 0`, no `asleep` warning, `scan stopped` at the end, and no other
+device broadcasting the test ID.
 
 ### Send back
 

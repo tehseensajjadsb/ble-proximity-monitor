@@ -4,6 +4,7 @@ use std::time::Duration;
 
 use btleplug::api::{Central, CentralEvent, Manager as _, Peripheral as _, WriteType};
 use btleplug::platform::{Adapter, Manager, Peripheral, PeripheralId};
+use tokio::sync::watch;
 use tokio::time::{Instant, sleep, timeout};
 
 use crate::protocol::{Frame, STATUS_CHARACTERISTIC_UUID, STATUS_SERVICE_UUID, Status};
@@ -65,51 +66,117 @@ pub async fn sightings(adapter: &Adapter, event: CentralEvent) -> Vec<Sighting> 
         .collect()
 }
 
+#[derive(Debug)]
+pub enum WriteError {
+    /// The value was never sent.
+    NotSent(String),
+    /// It was not acknowledged, but the phone may have received it.
+    Unconfirmed(String),
+}
+
+pub struct WriteOutcome {
+    pub result: Result<(), WriteError>,
+    pub disconnect_error: Option<String>,
+}
+
+/// Looks up whichever peripheral was heard last, until one is found. The phone
+/// can come back under a new one while this waits.
+async fn find_latest<I, T, F>(latest: &watch::Receiver<I>, lookup: impl Fn(I) -> F) -> T
+where
+    I: Clone,
+    F: Future<Output = Option<T>>,
+{
+    loop {
+        let id = latest.borrow().clone();
+        if let Some(found) = lookup(id).await {
+            return found;
+        }
+        sleep(Duration::from_millis(200)).await;
+    }
+}
+
 /// Connect, discover, write with response, disconnect.
 pub async fn write_status(
     adapter: &Adapter,
-    id: &PeripheralId,
+    latest: watch::Receiver<PeripheralId>,
     status: Status,
-) -> Result<(), String> {
+) -> WriteOutcome {
     let started = Instant::now();
     // btleplug forgets a peripheral when it disconnects, until it is heard
     // again. A write that follows another closely has to wait for that.
-    let peripheral = timeout(WRITE_TIMEOUT, async {
-        loop {
-            if let Ok(peripheral) = adapter.peripheral(id).await {
-                break peripheral;
-            }
-            sleep(Duration::from_millis(200)).await;
-        }
-    })
-    .await
-    .map_err(|_| "the phone was not heard again in time".to_string())?;
+    let lookup = |id: PeripheralId| {
+        let adapter = adapter.clone();
+        async move { adapter.peripheral(&id).await.ok() }
+    };
+    let Ok(peripheral) = timeout(WRITE_TIMEOUT, find_latest(&latest, lookup)).await else {
+        return WriteOutcome {
+            result: Err(WriteError::NotSent(
+                "the phone was not heard again in time".into(),
+            )),
+            disconnect_error: None,
+        };
+    };
     let remaining = WRITE_TIMEOUT.saturating_sub(started.elapsed());
     let result = match timeout(remaining, connect_and_write(&peripheral, status)).await {
         Ok(result) => result,
-        Err(_) => Err(format!("timed out after {} s", WRITE_TIMEOUT.as_secs())),
+        Err(_) => Err(WriteError::Unconfirmed(format!(
+            "timed out after {} s",
+            WRITE_TIMEOUT.as_secs()
+        ))),
     };
     // Also after a failure, so the phone is not left connected.
-    let _ = timeout(DISCONNECT_TIMEOUT, peripheral.disconnect()).await;
-    result
+    let disconnect_error = match timeout(DISCONNECT_TIMEOUT, peripheral.disconnect()).await {
+        Ok(Ok(())) => None,
+        Ok(Err(e)) => Some(e.to_string()),
+        Err(_) => Some("timed out".into()),
+    };
+    WriteOutcome {
+        result,
+        disconnect_error,
+    }
 }
 
-async fn connect_and_write(peripheral: &Peripheral, status: Status) -> Result<(), String> {
+async fn connect_and_write(peripheral: &Peripheral, status: Status) -> Result<(), WriteError> {
+    let not_sent = |what: &str, e: btleplug::Error| WriteError::NotSent(format!("{what}: {e}"));
     peripheral
         .connect()
         .await
-        .map_err(|e| format!("connect failed: {e}"))?;
+        .map_err(|e| not_sent("connect failed", e))?;
     peripheral
         .discover_services()
         .await
-        .map_err(|e| format!("service discovery failed: {e}"))?;
+        .map_err(|e| not_sent("service discovery failed", e))?;
     let characteristic = peripheral
         .characteristics()
         .into_iter()
         .find(|c| c.service_uuid == STATUS_SERVICE_UUID && c.uuid == STATUS_CHARACTERISTIC_UUID)
-        .ok_or("the phone does not offer the status characteristic")?;
+        .ok_or_else(|| {
+            WriteError::NotSent("the phone does not offer the status characteristic".into())
+        })?;
     peripheral
         .write(&characteristic, &status.to_bytes(), WriteType::WithResponse)
         .await
-        .map_err(|e| format!("write failed: {e}"))
+        .map_err(|e| WriteError::Unconfirmed(format!("write failed: {e}")))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn waiting_follows_the_phone_to_a_new_peripheral() {
+        let (sender, latest) = watch::channel(1);
+        let found = timeout(Duration::from_secs(2), async {
+            tokio::join!(
+                find_latest(&latest, |id| async move { (id == 2).then_some(id) }),
+                async {
+                    sleep(Duration::from_millis(50)).await;
+                    sender.send_replace(2);
+                }
+            )
+            .0
+        })
+        .await;
+        assert_eq!(found.ok(), Some(2));
+    }
 }

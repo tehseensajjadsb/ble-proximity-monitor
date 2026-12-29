@@ -5,11 +5,97 @@ use chrono::{DateTime, TimeDelta, Utc};
 /// The milestone 0 limit: a gap of this length or more fails the check.
 pub const GAP_LIMIT: TimeDelta = TimeDelta::seconds(60);
 
+/// A moment read from both clocks.
+#[derive(Debug, Clone, Copy)]
+pub struct Stamp {
+    /// Wall clock. It counts time asleep, but can be set backwards.
+    pub wall: DateTime<Utc>,
+    /// Monotonic time since the program started. It stops during sleep.
+    pub uptime: TimeDelta,
+}
+
+impl Stamp {
+    /// The longer of the two, so that neither clock can hide a gap.
+    pub fn since(self, earlier: Stamp) -> TimeDelta {
+        (self.wall - earlier.wall).max(self.uptime - earlier.uptime)
+    }
+}
+
+/// How long the milestone 0 run has to last.
+pub const REQUIRED_RUN: TimeDelta = TimeDelta::minutes(180);
+
+/// What one run says about the gap requirement, and nothing else.
+#[derive(Debug, PartialEq, Eq)]
+pub enum GapCheck {
+    Met,
+    NotMet,
+    TooShort,
+    /// The computer slept, or two transmitters sent the same identity.
+    Invalid,
+}
+
+pub fn gap_check(summary: &Summary, sleeps: u32, returns: u32) -> GapCheck {
+    if sleeps > 0 || returns > 0 {
+        GapCheck::Invalid
+    } else if summary.gaps_over_limit > 0 {
+        GapCheck::NotMet
+    } else if summary.observed < REQUIRED_RUN {
+        GapCheck::TooShort
+    } else {
+        GapCheck::Met
+    }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum SourceChange {
+    Same,
+    New,
+    /// A source that had been replaced is back, so two are transmitting.
+    Returned,
+}
+
+/// Which Bluetooth peripherals have sent one phone's identity. A phone that
+/// changes its address never goes back to the old one.
+#[derive(Debug)]
+pub struct Sources<T> {
+    current: T,
+    replaced: Vec<T>,
+    pub returns: u32,
+}
+
+impl<T: PartialEq> Sources<T> {
+    pub fn new(first: T) -> Self {
+        Self {
+            current: first,
+            replaced: Vec::new(),
+            returns: 0,
+        }
+    }
+
+    pub fn heard(&mut self, source: T) -> SourceChange {
+        if source == self.current {
+            return SourceChange::Same;
+        }
+        let known = self.replaced.iter().position(|old| *old == source);
+        if let Some(index) = known {
+            self.replaced.swap_remove(index);
+        }
+        self.replaced
+            .push(std::mem::replace(&mut self.current, source));
+        if known.is_some() {
+            self.returns += 1;
+            SourceChange::Returned
+        } else {
+            SourceChange::New
+        }
+    }
+}
+
 /// Sighting times for one phone (one device ID and instance ID).
 #[derive(Debug, Clone, Copy)]
 pub struct Track {
-    first_seen: DateTime<Utc>,
-    last_seen: DateTime<Utc>,
+    first_seen: Stamp,
+    last_seen: Stamp,
     count: u64,
     longest_gap: TimeDelta,
     gaps_over_limit: u32,
@@ -28,7 +114,7 @@ pub struct Summary {
 }
 
 impl Track {
-    pub fn new(now: DateTime<Utc>) -> Self {
+    pub fn new(now: Stamp) -> Self {
         Self {
             first_seen: now,
             last_seen: now,
@@ -39,8 +125,8 @@ impl Track {
     }
 
     /// Records a sighting. Returns the gap it closed if that gap reached the limit.
-    pub fn sighting(&mut self, now: DateTime<Utc>) -> Option<TimeDelta> {
-        let gap = now - self.last_seen;
+    pub fn sighting(&mut self, now: Stamp) -> Option<TimeDelta> {
+        let gap = now.since(self.last_seen);
         self.last_seen = now;
         self.count += 1;
         self.longest_gap = self.longest_gap.max(gap);
@@ -51,11 +137,11 @@ impl Track {
         None
     }
 
-    pub fn summary(&self, now: DateTime<Utc>) -> Summary {
-        let since_last = now - self.last_seen;
+    pub fn summary(&self, now: Stamp) -> Summary {
+        let since_last = now.since(self.last_seen);
         Summary {
             count: self.count,
-            observed: now - self.first_seen,
+            observed: now.since(self.first_seen),
             since_last,
             longest_gap: self.longest_gap.max(since_last),
             gaps_over_limit: self.gaps_over_limit + u32::from(since_last >= GAP_LIMIT),
@@ -93,8 +179,63 @@ pub fn summarise_rssi(readings: &[i16]) -> Option<RssiSummary> {
 mod tests {
     use super::*;
 
-    fn at(seconds: i64) -> DateTime<Utc> {
-        DateTime::from_timestamp(1_800_000_000 + seconds, 0).unwrap()
+    fn clocks(wall: i64, uptime: i64) -> Stamp {
+        Stamp {
+            wall: DateTime::from_timestamp(1_800_000_000 + wall, 0).unwrap(),
+            uptime: TimeDelta::seconds(uptime),
+        }
+    }
+
+    fn at(seconds: i64) -> Stamp {
+        clocks(seconds, seconds)
+    }
+
+    #[test]
+    fn a_clock_set_backwards_does_not_hide_a_gap() {
+        let mut track = Track::new(clocks(1000, 0));
+        assert_eq!(
+            track.sighting(clocks(100, 90)),
+            Some(TimeDelta::seconds(90))
+        );
+    }
+
+    #[test]
+    fn time_asleep_still_counts_as_a_gap() {
+        let mut track = Track::new(at(0));
+        assert_eq!(
+            track.sighting(clocks(600, 2)),
+            Some(TimeDelta::seconds(600))
+        );
+    }
+
+    #[test]
+    fn gap_check_needs_a_long_clean_run() {
+        let mut track = Track::new(at(0));
+        for t in 1..=360 {
+            track.sighting(at(t * 30));
+        }
+        let full = track.summary(at(10_800));
+        assert_eq!(gap_check(&full, 0, 0), GapCheck::Met);
+        assert_eq!(gap_check(&full, 1, 0), GapCheck::Invalid);
+        assert_eq!(gap_check(&full, 0, 1), GapCheck::Invalid);
+        assert_eq!(
+            gap_check(&track.summary(at(10_860)), 0, 0),
+            GapCheck::NotMet
+        );
+        let short = Track::new(at(0)).summary(at(30));
+        assert_eq!(gap_check(&short, 0, 0), GapCheck::TooShort);
+    }
+
+    #[test]
+    fn a_source_coming_back_means_two_transmitters() {
+        let mut sources = Sources::new('a');
+        assert_eq!(sources.heard('a'), SourceChange::Same);
+        assert_eq!(sources.heard('b'), SourceChange::New);
+        assert_eq!(sources.heard('c'), SourceChange::New);
+        assert_eq!(sources.returns, 0);
+        assert_eq!(sources.heard('a'), SourceChange::Returned);
+        assert_eq!(sources.heard('c'), SourceChange::Returned);
+        assert_eq!(sources.returns, 2);
     }
 
     #[test]
