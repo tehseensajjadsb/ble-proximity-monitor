@@ -23,7 +23,6 @@ import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
 import dev.proximity.phone.protocol.IdentityFrame
-import dev.proximity.phone.protocol.MasterStatus
 import dev.proximity.phone.protocol.StatusWrite
 import dev.proximity.phone.state.EventLog
 import dev.proximity.phone.state.StateStore
@@ -146,12 +145,11 @@ class BroadcastService : Service(), StatusGattServer.Listener {
         if (intent?.action == ACTION_START) {
             log("start requested")
             val saved = store.update {
-                it.copy(
-                    broadcastEnabled = true,
-                    deviceId = FeasibilityIdentity.DEVICE_ID,
-                    status = if (it.status == Status.UNREGISTERED) Status.WAITING else it.status,
-                    registeredAt = it.registeredAt ?: utcNow(),
-                )
+                if (it.deviceId == null) {
+                    it.registered(FeasibilityIdentity.DEVICE_ID, utcNow())
+                } else {
+                    it.copy(broadcastEnabled = true)
+                }
             }
             if (!saved) log("could not save the state; a restart will not resume broadcasting")
         } else {
@@ -358,12 +356,7 @@ class BroadcastService : Service(), StatusGattServer.Listener {
         if (write !is StatusWrite.Accepted) return true
         val store = store ?: return false
         if (store.state.value.deviceId == null) return true
-        val status = when (write.status) {
-            MasterStatus.ACTIVE -> Status.ACTIVE
-            MasterStatus.CONFLICT -> Status.CONFLICT
-            MasterStatus.REPLACED -> Status.REPLACED
-        }
-        if (!store.update { it.copy(status = status, statusAt = utcNow()) }) {
+        if (!store.update { it.withStatus(write.status, utcNow()) }) {
             log("could not save the status")
             return false
         }

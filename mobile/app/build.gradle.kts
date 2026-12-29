@@ -37,6 +37,8 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("androidx.activity:activity-compose:1.13.1")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.11.1")
+    // A strict JSON parser that behaves the same in unit tests as on a phone, unlike org.json.
+    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.13.0")
 
     testImplementation("junit:junit:4.13.2")
     // Android's org.json is only a stub in local unit tests.

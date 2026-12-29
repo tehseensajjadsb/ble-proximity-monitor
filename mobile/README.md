@@ -1,10 +1,13 @@
 # Phone app
 
-Only milestone 0 exists so far: a test build with the real broadcast service
-that sends a fixed test ID. There is no QR scanning or registration yet.
+Milestone 1 (`protocol` and `state`, with unit tests) is done. The app itself
+is still the milestone 0 test build, which sends a fixed test ID: there is no QR
+scanning or registration yet.
 
-**Milestone 0 status: not passed.** Short runs have been made on a Galaxy S24
-(see below). The long locked run has no recorded result yet.
+**Milestone 0 status: not passed.** On 2026-12-30 the project owner dropped the
+long locked-phone test and moved on. Only short runs have been made on a Galaxy
+S24, so it is **not known whether broadcasting survives long idle periods**.
+Spec section 11 still describes the 3-hour test.
 
 This is a prototype with no authentication. It is not a secure system and is not
 proof of attendance.
@@ -184,6 +187,8 @@ including this README, still has to be edited by hand.
 
 - Real-radio testing so far is short runs only.
 - Android 8 to 16 have not been run at all.
+- A QR code's `v` must be written `1`; `1.0` is rejected.
+- Retry delays start again from 5 s only once advertising has stayed on for 60 s.
 - After 10 minutes of continuous failures the app stops keeping the processor
   awake, so later retries can be slower than the spec's delays.
 - While a device stays connected to the phone, it may not be advertising.

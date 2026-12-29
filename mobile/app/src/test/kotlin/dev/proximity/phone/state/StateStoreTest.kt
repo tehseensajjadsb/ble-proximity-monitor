@@ -1,5 +1,6 @@
 package dev.proximity.phone.state
 
+import dev.proximity.phone.protocol.MasterStatus
 import java.io.FileNotFoundException
 import java.io.IOException
 import org.junit.Assert.assertEquals
@@ -24,6 +25,37 @@ class StateStoreTest {
     }
 
     @Test
+    fun theInstanceIdSurvivesANewCode() {
+        val store = StateStore(FakeFile())
+        val instanceId = store.state.value.instanceId
+        store.update { it.registered("7f3c9a524b1e", "t1") }
+        store.update { it.withStatus(MasterStatus.REPLACED, "t2") }
+        store.update { it.registered("000000000001", "t3") }
+        val state = store.state.value
+        assertEquals(instanceId, state.instanceId)
+        assertEquals("000000000001", state.deviceId)
+        assertEquals(Status.WAITING, state.status)
+        assertEquals(null, state.statusAt)
+    }
+
+    @Test
+    fun aNewStoreReadsWhatTheLastOneSaved() {
+        val file = FakeFile()
+        val first = StateStore(file)
+        first.update { it.registered("7f3c9a524b1e", "t1") }
+        first.update { it.withStatus(MasterStatus.ACTIVE, "t2") }
+        assertEquals(first.state.value, StateStore(file).state.value)
+    }
+
+    @Test
+    fun aStatusIsIgnoredWithoutAnId() {
+        val store = StateStore(FakeFile())
+        val before = store.state.value
+        store.update { it.withStatus(MasterStatus.ACTIVE, "t1") }
+        assertEquals(before, store.state.value)
+    }
+
+    @Test
     fun aFailedSaveChangesNothing() {
         val file = FakeFile()
         val store = StateStore(file)
@@ -43,7 +75,11 @@ class StateStoreTest {
 
     @Test
     fun aCorruptFileStartsAfresh() {
-        for (text in listOf("not json", """{"instanceId":"a1b2c3d4","status":"odd"}""")) {
+        for (text in listOf(
+            "not json",
+            """{"instanceId":"a1b2c3d4","status":"odd"}""",
+            """{"instanceId":"XYZ","deviceId":null,"status":"unregistered","broadcastEnabled":false}""",
+        )) {
             val file = FakeFile(text)
             assertEquals(Status.UNREGISTERED, StateStore(file).state.value.status)
             assertEquals(8, StoredState.fromJson(file.content!!).instanceId.length)
