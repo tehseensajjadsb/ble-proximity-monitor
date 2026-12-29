@@ -88,6 +88,19 @@ swiped from recents, an app update, Bluetooth off and on, and a reboot (after
 unlock). After Stop, neither a reboot nor an update started it. None of this has
 been tried on the S24.
 
+## First test with the real desktop app
+
+2026-12-30, Galaxy S24, version 0.0.10-m4, from the phone's log and the
+desktop's database:
+
+- A scanned code registered the phone, which showed "Registered".
+- The desktop recorded an arrival, a departure and a second arrival.
+- "Block now" reached the phone as "No longer registered".
+- The desktop stopped and restarted scanning, as for its Bluetooth being
+  switched off and on.
+- The phone was unlocked and its screen on for both status writes.
+- Not tried: a conflict between two phones, and reinstalling the app.
+
 ## Results so far on a Galaxy S24
 
 Run A, 2026-12-29, Android 17, One UI 9.0, 5.7 minutes, from the phone and
