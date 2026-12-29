@@ -2,8 +2,7 @@
 
 Milestones 1 (`protocol` and `state`), 2 (scan and status screens), 3
 (registration with the service) and 4 (restart after a reboot, app update and
-Bluetooth off and on) are done. The review due after milestone 4 has not been
-made yet.
+Bluetooth off and on) are done, and milestone 4 has been reviewed.
 
 **Milestone 0 status: not passed.** On 2026-12-30 the project owner dropped the
 long locked-phone test and moved on. Only short runs have been made on a Galaxy

@@ -21,6 +21,7 @@ import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
 import dev.proximity.phone.protocol.StatusWrite
+import dev.proximity.phone.receivers.shouldAlertLostPermission
 import dev.proximity.phone.state.EventLog
 import dev.proximity.phone.state.StateStore
 import dev.proximity.phone.state.Status
@@ -123,6 +124,10 @@ class BroadcastService : Service(), StatusGattServer.Listener {
         }
         if (!hasBluetoothPermissions()) {
             log("cannot start: Bluetooth permission missing")
+            // Android ends the app when a permission is taken away, then restarts the service.
+            if (shouldAlertLostPermission(intent == null, store?.state?.value)) {
+                alert(dev.proximity.phone.R.string.broadcast_no_permission)
+            }
             return stop(BroadcastState.NO_PERMISSION)
         }
         val store = store

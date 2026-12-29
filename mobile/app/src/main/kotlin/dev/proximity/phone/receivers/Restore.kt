@@ -7,3 +7,10 @@ import dev.proximity.phone.state.StoredState
  * user has not stopped it.
  */
 fun shouldRestore(state: StoredState): Boolean = state.broadcastEnabled && state.deviceId != null
+
+/**
+ * Whether to say that broadcasting ended for want of a permission: only when the system was
+ * bringing back a session, so the user is not on screen to see it and had not stopped it.
+ */
+fun shouldAlertLostPermission(restartedBySystem: Boolean, state: StoredState?): Boolean =
+    restartedBySystem && state != null && shouldRestore(state)

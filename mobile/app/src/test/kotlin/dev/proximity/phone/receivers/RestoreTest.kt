@@ -17,6 +17,15 @@ class RestoreTest {
         assertFalse(shouldRestore(registered.copy(broadcastEnabled = false)))
 
     @Test
+    fun alertsOnALostPermissionOnlyIfTheSystemWasRestoringASession() {
+        assertTrue(shouldAlertLostPermission(restartedBySystem = true, registered))
+        assertFalse(shouldAlertLostPermission(restartedBySystem = false, registered))
+        assertFalse(shouldAlertLostPermission(true, registered.copy(broadcastEnabled = false)))
+        assertFalse(shouldAlertLostPermission(true, unregistered))
+        assertFalse(shouldAlertLostPermission(true, null))
+    }
+
+    @Test
     fun doesNotRestoreWithoutAnId() =
         assertFalse(shouldRestore(unregistered.copy(broadcastEnabled = true)))
 }
