@@ -1,0 +1,331 @@
+package dev.proximity.phone.service
+
+import android.annotation.SuppressLint
+import android.app.KeyguardManager
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.bluetooth.BluetoothAdapter
+import android.bluetooth.BluetoothManager
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.ServiceInfo
+import android.os.Build
+import android.os.Handler
+import android.os.IBinder
+import android.os.Looper
+import android.os.PowerManager
+import dev.proximity.phone.protocol.IdentityFrame
+import dev.proximity.phone.protocol.MasterStatus
+import dev.proximity.phone.protocol.StatusWrite
+import dev.proximity.phone.state.EventLog
+import dev.proximity.phone.state.StateStore
+import dev.proximity.phone.state.Status
+import dev.proximity.phone.state.utcNow
+import dev.proximity.phone.ui.MainActivity
+import dev.proximity.phone.ui.broadcastText
+import dev.proximity.phone.ui.statusTitle
+
+/** Foreground service that owns the advertiser and the GATT server (section 8). */
+@SuppressLint("MissingPermission") // Checked in onStartCommand before any Bluetooth call.
+class BroadcastService : Service(), StatusGattServer.Listener {
+    private val handler = Handler(Looper.getMainLooper())
+    private val retries = RetrySchedule()
+    private val advertiser = Advertiser(::onAdvertisingStarted, ::onAdvertisingFailed)
+    private var gattServer: StatusGattServer? = null
+    private var gattReady = false
+
+    private val retry = Runnable {
+        if (gattReady) startAdvertising() else openBluetooth()
+    }
+    private val serviceAddedTimeout = Runnable { gattFailed("no onServiceAdded") }
+
+    private val store by lazy { StateStore.get(this) }
+    private val adapter: BluetoothAdapter?
+        get() = getSystemService(BluetoothManager::class.java).adapter
+
+    private val bluetoothReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            when (intent.getIntExtra(BluetoothAdapter.EXTRA_STATE, BluetoothAdapter.ERROR)) {
+                BluetoothAdapter.STATE_TURNING_OFF, BluetoothAdapter.STATE_OFF -> {
+                    log("Bluetooth off")
+                    closeBluetooth()
+                    setState(BroadcastState.BLUETOOTH_OFF)
+                }
+                BluetoothAdapter.STATE_ON -> {
+                    log("Bluetooth on")
+                    closeBluetooth()
+                    openBluetooth()
+                }
+            }
+        }
+    }
+
+    // Only logged, as evidence of when the phone was locked during a hardware test.
+    private val screenReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            log(if (intent.action == Intent.ACTION_SCREEN_OFF) "screen off" else "screen on")
+        }
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onCreate() {
+        super.onCreate()
+        getSystemService(NotificationManager::class.java).createNotificationChannel(
+            NotificationChannel(
+                CHANNEL_ID,
+                getString(dev.proximity.phone.R.string.channel_name),
+                NotificationManager.IMPORTANCE_LOW,
+            ),
+        )
+        // System broadcasts need no exported flag, and Bluetooth's come from outside the system UID.
+        registerReceiver(bluetoothReceiver, IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED))
+        registerReceiver(
+            screenReceiver,
+            IntentFilter(Intent.ACTION_SCREEN_OFF).apply { addAction(Intent.ACTION_SCREEN_ON) },
+        )
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_STOP) {
+            log("stopped by the user")
+            store.update { it.copy(broadcastEnabled = false) }
+            return stop(BroadcastState.STOPPED)
+        }
+        if (!hasBluetoothPermissions()) {
+            log("cannot start: Bluetooth permission missing")
+            return stop(BroadcastState.NO_PERMISSION)
+        }
+        if (intent?.action == ACTION_START) {
+            log("start requested")
+            store.update {
+                it.copy(
+                    broadcastEnabled = true,
+                    deviceId = FeasibilityIdentity.DEVICE_ID,
+                    status = if (it.status == Status.UNREGISTERED) Status.WAITING else it.status,
+                    registeredAt = it.registeredAt ?: utcNow(),
+                )
+            }
+        } else {
+            log("restarted by the system")
+            val state = store.state.value
+            if (!state.broadcastEnabled || state.deviceId == null) return stop(BroadcastState.STOPPED)
+        }
+        if (!enterForeground()) return stop(BroadcastState.STOPPED)
+        if (gattServer == null) openBluetooth()
+        return START_STICKY
+    }
+
+    override fun onDestroy() {
+        closeBluetooth()
+        unregisterReceiver(bluetoothReceiver)
+        unregisterReceiver(screenReceiver)
+        if (BroadcastState.current.value != BroadcastState.NO_PERMISSION) {
+            BroadcastState.current.value = BroadcastState.STOPPED
+        }
+        log("service destroyed")
+        super.onDestroy()
+    }
+
+    private fun stop(state: BroadcastState): Int {
+        closeBluetooth()
+        BroadcastState.current.value = state
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf()
+        return START_NOT_STICKY
+    }
+
+    private fun enterForeground(): Boolean = try {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            startForeground(
+                NOTIFICATION_ID,
+                notification(),
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE,
+            )
+        } else {
+            startForeground(NOTIFICATION_ID, notification())
+        }
+        true
+    } catch (e: RuntimeException) {
+        // Android can refuse a restart from the background, or a permission can be gone.
+        log("could not enter the foreground: ${e.javaClass.simpleName}")
+        false
+    }
+
+    private fun openBluetooth() {
+        handler.removeCallbacks(retry)
+        val adapter = adapter
+        if (adapter == null) {
+            setState(BroadcastState.UNSUPPORTED)
+            return
+        }
+        if (!adapter.isEnabled) {
+            log("Bluetooth is off")
+            setState(BroadcastState.BLUETOOTH_OFF)
+            return
+        }
+        if (adapter.bluetoothLeAdvertiser == null) {
+            log("this phone has no BLE advertiser")
+            setState(BroadcastState.UNSUPPORTED)
+            scheduleRetry()
+            return
+        }
+        setState(BroadcastState.STARTING)
+        val server = StatusGattServer(this, handler, this)
+        gattServer = server
+        handler.postDelayed(serviceAddedTimeout, SERVICE_ADDED_TIMEOUT_MILLIS)
+        val opened = runCatching { server.open() }.getOrDefault(false)
+        if (!opened) gattFailed("could not open")
+    }
+
+    private fun closeBluetooth() {
+        handler.removeCallbacks(retry)
+        handler.removeCallbacks(serviceAddedTimeout)
+        advertiser.stop()
+        gattServer?.close()
+        gattServer = null
+        gattReady = false
+        retries.reset()
+    }
+
+    private fun gattFailed(reason: String) {
+        log("GATT server failed: $reason")
+        handler.removeCallbacks(serviceAddedTimeout)
+        gattServer?.close()
+        gattServer = null
+        gattReady = false
+        setState(BroadcastState.RETRYING)
+        scheduleRetry()
+    }
+
+    override fun onServiceAdded(success: Boolean) {
+        handler.removeCallbacks(serviceAddedTimeout)
+        if (!success) return gattFailed("service was not added")
+        log("GATT server ready")
+        gattReady = true
+        startAdvertising()
+    }
+
+    private fun startAdvertising() {
+        handler.removeCallbacks(retry)
+        val bleAdvertiser = adapter?.bluetoothLeAdvertiser
+        if (bleAdvertiser == null) {
+            setState(BroadcastState.UNSUPPORTED)
+            scheduleRetry()
+            return
+        }
+        val frame = IdentityFrame.encode(FeasibilityIdentity.DEVICE_ID, FeasibilityIdentity.INSTANCE_ID)
+        try {
+            advertiser.start(bleAdvertiser, frame)
+        } catch (e: RuntimeException) {
+            log("startAdvertising threw ${e.javaClass.simpleName}")
+            setState(BroadcastState.RETRYING)
+            scheduleRetry()
+        }
+    }
+
+    private fun onAdvertisingStarted() {
+        retries.reset()
+        log("advertising started")
+        setState(BroadcastState.ON)
+    }
+
+    private fun onAdvertisingFailed(errorCode: Int) {
+        log("advertising failed, code $errorCode")
+        if (errorCode == android.bluetooth.le.AdvertiseCallback.ADVERTISE_FAILED_FEATURE_UNSUPPORTED) {
+            setState(BroadcastState.UNSUPPORTED)
+        } else {
+            setState(BroadcastState.RETRYING)
+            scheduleRetry()
+        }
+    }
+
+    private fun scheduleRetry() {
+        val delay = retries.nextDelayMillis()
+        log("retrying in ${delay / 1000} s")
+        handler.removeCallbacks(retry)
+        handler.postDelayed(retry, delay)
+    }
+
+    override fun onStatusWrite(write: StatusWrite, value: ByteArray) {
+        val hex = value.take(8).joinToString("") { "%02x".format(it) }
+        val locked = getSystemService(KeyguardManager::class.java).isKeyguardLocked
+        val screenOn = getSystemService(PowerManager::class.java).isInteractive
+        log("status write value=$hex length=${value.size} result=$write locked=$locked screenOn=$screenOn")
+        if (write !is StatusWrite.Accepted || store.state.value.deviceId == null) return
+        val status = when (write.status) {
+            MasterStatus.ACTIVE -> Status.ACTIVE
+            MasterStatus.CONFLICT -> Status.CONFLICT
+            MasterStatus.REPLACED -> Status.REPLACED
+        }
+        store.update { it.copy(status = status, statusAt = utcNow()) }
+        updateNotification()
+    }
+
+    override fun onConnected() = log("a BLE connection opened")
+
+    override fun onDisconnected() {
+        log("a BLE connection ended; restarting advertising")
+        // A connection can silently end advertising, and Android offers no way to ask.
+        if (gattReady) startAdvertising()
+    }
+
+    private fun setState(state: BroadcastState) {
+        BroadcastState.current.value = state
+        updateNotification()
+    }
+
+    private fun updateNotification() {
+        getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, notification())
+    }
+
+    private fun notification(): Notification {
+        val status = store.state.value.status
+        val needsAttention = status == Status.CONFLICT || status == Status.REPLACED
+        val open = PendingIntent.getActivity(
+            this,
+            0,
+            Intent(this, MainActivity::class.java),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        return Notification.Builder(this, CHANNEL_ID)
+            .setSmallIcon(
+                if (needsAttention) {
+                    dev.proximity.phone.R.drawable.ic_warning
+                } else {
+                    dev.proximity.phone.R.drawable.ic_broadcast
+                },
+            )
+            .setContentTitle(getString(statusTitle(status)))
+            .setContentText(getString(broadcastText(BroadcastState.current.value)))
+            .setContentIntent(open)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setVisibility(Notification.VISIBILITY_PUBLIC)
+            .build()
+    }
+
+    private fun log(message: String) = EventLog.add(this, message)
+
+    companion object {
+        private const val ACTION_START = "dev.proximity.phone.START"
+        private const val ACTION_STOP = "dev.proximity.phone.STOP"
+        private const val CHANNEL_ID = "broadcast"
+        private const val NOTIFICATION_ID = 1
+        private const val SERVICE_ADDED_TIMEOUT_MILLIS = 5_000L
+
+        fun start(context: Context) {
+            context.startForegroundService(Intent(context, BroadcastService::class.java).setAction(ACTION_START))
+        }
+
+        /** Call only while the app is on screen. */
+        fun stop(context: Context) {
+            context.startService(Intent(context, BroadcastService::class.java).setAction(ACTION_STOP))
+        }
+    }
+}

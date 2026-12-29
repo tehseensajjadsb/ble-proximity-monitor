@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name" translatable="false">Beacon</string>
+    <string name="counterpart_name" translatable="false">Sentinel</string>
+</resources>

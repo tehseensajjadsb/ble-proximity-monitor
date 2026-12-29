@@ -1,0 +1,154 @@
+# Phone app
+
+Only milestone 0 exists so far: a test build with the real broadcast service
+that sends a fixed test ID. There is no QR scanning or registration yet.
+
+**Milestone 0 status: not passed.** No test with a real phone has been run.
+
+This is a prototype with no authentication. It is not a secure system and is not
+proof of attendance.
+
+## Setup
+
+- JDK 17 or newer (built with 21).
+- Android SDK with platform 37.2. On a Mac:
+
+  ```sh
+  brew install --cask android-commandlinetools
+  sdkmanager --licenses
+  sdkmanager "platform-tools" "platforms;android-37.2"
+  ```
+
+- Point the build at the SDK:
+
+  ```sh
+  export ANDROID_HOME=/opt/homebrew/share/android-commandlinetools
+  ```
+
+## Building
+
+```sh
+cd mobile
+./gradlew testDebugUnitTest   # unit tests
+./gradlew assembleDebug       # app/build/outputs/apk/debug/app-debug.apk
+```
+
+The first build needs the internet. The app itself never does, and has no
+internet permission.
+
+The APK is signed with this computer's debug key (`~/.android/debug.keystore`).
+A build from another computer will not install over it.
+
+After changing a dependency, update the lock file:
+`./gradlew dependencies app:dependencies --write-locks`.
+
+## Permissions
+
+| Permission | Asked | Why |
+|---|---|---|
+| Nearby devices (`BLUETOOTH_ADVERTISE`, `BLUETOOTH_CONNECT`), Android 12+ | When you tap Start | Broadcast the ID and receive a status |
+| Notifications, Android 13+ | When you tap Start | Show that it is broadcasting. Optional. |
+
+The app never scans and asks for no location permission. `CAMERA`, boot restart
+and the battery exemption prompt belong to later milestones and are not declared.
+
+## What has been checked without hardware
+
+On 2026-12-29, on an Android 17 emulator with a virtual BLE central (Bumble):
+the advertisement carried only flags and the test vector UUID, and was
+connectable; status writes and rejections matched section 4.5, including with a
+PIN lock; broadcasting resumed after disconnects, after Bluetooth off and on,
+and after the process was killed; Stop ended it. An emulator has no radio and no
+Samsung power management, so none of this counts towards milestone 0.
+
+## Milestone 0 hardware test (Galaxy S24)
+
+### Prepare the phone
+
+1. Enable Developer options and USB debugging, connect it to the Mac, then:
+
+   ```sh
+   cd mobile
+   adb install -r app/build/outputs/apk/debug/app-debug.apk
+   ```
+
+2. Set the battery options by hand (the app does not ask yet). Menu names vary a
+   little between One UI versions.
+   - Settings > Apps > Beacon > Battery > **Unrestricted**
+   - Settings > Battery > Background usage limits > **Never sleeping apps**, add
+     Beacon
+3. Open Beacon, tap **Start** and allow both prompts.
+
+   Expected: "Waiting for confirmation" and "Broadcasting is on", and a
+   notification.
+
+### Run it
+
+Follow "Milestone 0 hardware test" in `desktop/README.md` (run A, then run B)
+with the desktop scanner.
+
+| Spec check | Expected |
+|---|---|
+| Locked for 3 hours, within range | Run B: `gaps of 60 s or more: 0` |
+| Status written while locked | `written and acknowledged`, and a `status write ... locked=true` line on the phone |
+| Advertised UUID | `e707f56e-117f-3c9a-524b-1ea1b2c3d400`. The scanner prints device `7f3c9a524b1e`, instance `a1b2c3d4`; a tool such as nRF Connect shows the whole UUID. |
+| Broadcasting after a connection ends | The scanner reports a first sighting after each status write |
+
+After a `replaced` write the phone shows "No longer registered" and keeps
+broadcasting. That is correct.
+
+### Send back
+
+- `run-a.log` and `run-b.log` from the Mac
+- The phone's log, either from the **Share log** button or:
+
+  ```sh
+  adb exec-out run-as dev.proximity.phone cat no_backup/events.log > phone-events.log
+  ```
+
+- The One UI and Android versions, and anything you touched during run B
+
+Uninstall the test build when milestone 0 is finished. It stores the test device
+ID as if it had been registered.
+
+## Testing without the desktop app
+
+Use nRF Connect on a second device (not this phone):
+
+1. Scan and look for the service UUID above.
+2. Connect, open service `bd849a75-c99f-4a29-93ce-c2c4a7da3490`, and write (with
+   response) to `08c26f35-1c06-446c-b461-0c3fe8ad2e3c`: `0101` active, `0102`
+   conflict, `0103` replaced.
+3. Disconnect promptly. Android phones usually stop advertising while connected.
+
+This checks the UUID and status writes, but is a poor way to measure 3 hours of
+gaps.
+
+## Renaming the app
+
+Edit `app/src/main/res/values/branding.xml` and rebuild. A unit test fails if
+either name appears anywhere else in code or build files. Documentation,
+including this README, still has to be edited by hand.
+
+## Notes and decisions
+
+- `service/FeasibilityIdentity.kt` supplies the first test vector. It goes away
+  when registration exists. `state.json` still gets its own random instance ID.
+- "Restart advertising if needed" after a disconnect: Android cannot say whether
+  an advertisement is still running, so it is always restarted. This includes
+  disconnects of other BLE devices, such as a watch.
+- A GATT server that does not report its service within 5 seconds is reopened,
+  on the same retry schedule as advertising.
+- The event log is `events.log`, capped at about 1 MB plus one older file. It
+  records no device addresses or names.
+
+## Known problems and limits
+
+- Nothing has been tested on a real radio.
+- Android 8 to 16 have not been run at all.
+- Retry timers do not run while the phone's processor sleeps, so a retry that
+  starts with the screen off can take longer than the spec's delay. The app
+  holds no wake lock. The phone log shows `advertising failed` if this matters.
+- While a device stays connected to the phone, it may not be advertising.
+- Restart after a reboot or app update is milestone 4 and is not built. After
+  either, open the app and tap Start.
