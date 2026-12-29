@@ -3,7 +3,11 @@
 Only milestone 0 exists so far: a command-line scanner in `feasibility/` that
 tests whether the Mac can reliably hear the phone. The app itself is not built.
 
-**Milestone 0 status: not passed.** The locked-phone run has not finished.
+**Milestone 0 status: not passed. The long locked-phone run was dropped by the
+project owner on 2026-12-30**, as this is a small prototype. It is unknown
+whether the phone keeps broadcasting through a long lock. If visits end while
+a phone is sitting still nearby, check this first. Run B below is kept in case
+it is wanted later.
 
 ## Progress on 2026-12-29 (Galaxy S24 and M2 Mac)
 
@@ -14,7 +18,7 @@ tests whether the Mac can reliably hear the phone. The app itself is not built.
 | RSSI at 1 m | Median -69 and -72 dBm (two runs) |
 | RSSI across the room | Median -73 dBm |
 | RSSI in the next room | Median -87 dBm |
-| Locked for 1 hour | Not yet run on the current builds |
+| Long locked run | Dropped. Partial runs of 18 and 9 minutes on earlier builds had no gap of 60 s or more |
 
 Open items:
 
@@ -24,7 +28,10 @@ Open items:
 - Most frames are logged twice, a few milliseconds apart. Cause not confirmed.
   Milestone 1 must not let this count twice towards the 3 readings for `enter`.
 - A status write straight after another used to fail with `Device not found`.
-  Fixed, but not yet retried on the phone.
+  Fixed; later writes on the phone succeeded.
+- Known scanner bug, not fixed: if an old Bluetooth ID is heard once while the
+  phone changes to a new one, a later sighting can be reported as two
+  transmitters, and `GAP CHECK` then says `run not valid`.
 
 ## Setup
 
