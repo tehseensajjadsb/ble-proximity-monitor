@@ -7,8 +7,9 @@ scanner from milestone 0.
 
 On 2026-12-30 the owner ran the phone test below (M2 Mac, Galaxy S24). The app's
 history shows the registration, two visits, the block, the blacklisted phone
-heard afterwards, and scanning stopping and starting again. It does not record
-whether status writes reached the phone.
+heard afterwards, and scanning stopping and starting again. The owner confirmed
+that the phone showed the right status both when registered and when no longer
+registered.
 
 ## Running
 
