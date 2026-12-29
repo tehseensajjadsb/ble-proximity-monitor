@@ -29,6 +29,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import dev.proximity.phone.R
+import dev.proximity.phone.service.BroadcastService
+import dev.proximity.phone.service.hasBluetoothPermissions
 import dev.proximity.phone.state.StateStore
 import dev.proximity.phone.state.utcNow
 
@@ -69,11 +71,11 @@ private fun App() {
     fun register(deviceId: String) {
         if (!store.update { it.registered(deviceId, utcNow()) }) {
             saveFailed = true
-        } else if (context.missingPermissions().isEmpty()) {
-            start()
-        } else {
-            explaining = true
+            return
         }
+        // Broadcast the new ID at once if possible, whatever happens to the dialog.
+        if (context.hasBluetoothPermissions()) BroadcastService.start(context)
+        if (context.missingPermissions().isNotEmpty()) explaining = true
     }
 
     if (scanning) {
@@ -81,7 +83,12 @@ private fun App() {
         ScanScreen(
             onScanned = {
                 scanning = false
-                if (store.state.value.deviceId == null) register(it) else toReplace = it
+                // Only a different ID replaces anything.
+                if (store.state.value.deviceId.let { held -> held == null || held == it }) {
+                    register(it)
+                } else {
+                    toReplace = it
+                }
             },
             onCancel = { scanning = false },
         )

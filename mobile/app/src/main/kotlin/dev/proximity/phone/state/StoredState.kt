@@ -25,9 +25,13 @@ data class StoredState(
     val registeredAt: String? = null,
     val statusAt: String? = null,
 ) {
-    /** A new code, in any status: a new ID that the master has yet to confirm. */
+    /**
+     * A scanned code, in any status. A new ID waits for the master to confirm it. The ID already
+     * held keeps its status, because the master does not send one again.
+     */
     fun registered(deviceId: String, now: String): StoredState {
         require(IdentityFrame.isDeviceId(deviceId)) { "not a device ID" }
+        if (deviceId == this.deviceId) return copy(broadcastEnabled = true)
         return copy(
             deviceId = deviceId,
             status = Status.WAITING,
@@ -36,6 +40,9 @@ data class StoredState(
             statusAt = null,
         )
     }
+
+    /** False while the session on air belongs to an ID that is no longer the stored one. */
+    fun acceptsStatusFor(onAirId: String?): Boolean = deviceId != null && deviceId == onAirId
 
     /** A status from the master, which is ignored while there is no ID (section 8). */
     fun withStatus(status: MasterStatus, now: String): StoredState {

@@ -144,7 +144,8 @@ including this README, still has to be edited by hand.
 
 - Scanning a code while broadcasting closes and reopens the Bluetooth session, so
   nothing sent for the old ID can apply to the new one.
-- A new code replaces the old one even if it carries the same ID.
+- Scanning the ID already held changes no status, because the desktop does not
+  send one again. It only makes sure broadcasting is on.
 - If a required permission is refused after scanning, the new ID stays saved and
   Start asks again.
 - Advertising uses `startAdvertisingSet` in legacy mode, approved by the project

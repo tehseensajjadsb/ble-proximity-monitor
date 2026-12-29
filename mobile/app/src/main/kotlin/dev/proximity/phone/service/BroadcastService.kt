@@ -362,7 +362,10 @@ class BroadcastService : Service(), StatusGattServer.Listener {
         log("status write value=$hex length=${value.size} result=$write locked=$locked screenOn=$screenOn")
         if (write !is StatusWrite.Accepted) return true
         val store = store ?: return false
-        if (store.state.value.deviceId == null) return true
+        if (!store.state.value.acceptsStatusFor(onAirId)) {
+            log("status ignored: it was not sent for the stored ID")
+            return true
+        }
         if (!store.update { it.withStatus(write.status, utcNow()) }) {
             log("could not save the status")
             return false

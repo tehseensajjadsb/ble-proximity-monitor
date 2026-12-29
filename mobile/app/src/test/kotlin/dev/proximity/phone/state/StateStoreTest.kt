@@ -79,6 +79,24 @@ class StateStoreTest {
     }
 
     @Test
+    fun theSameCodeAgainKeepsTheStatus() {
+        val active = StoredState(instanceId = "0badf00d")
+            .registered("7f3c9a524b1e", "t1")
+            .withStatus(MasterStatus.ACTIVE, "t2")
+        assertEquals(active, active.registered("7f3c9a524b1e", "t3"))
+        val stopped = active.copy(broadcastEnabled = false)
+        assertEquals(active, stopped.registered("7f3c9a524b1e", "t3"))
+    }
+
+    @Test
+    fun aStatusForTheSessionOfAnOldIdIsNotAccepted() {
+        val state = StoredState(instanceId = "0badf00d").registered("000000000001", "t")
+        assertTrue(state.acceptsStatusFor("000000000001"))
+        assertFalse(state.acceptsStatusFor("7f3c9a524b1e"))
+        assertFalse(state.acceptsStatusFor(null))
+    }
+
+    @Test
     fun aFailedSaveChangesNothing() {
         val file = FakeFile()
         val store = StateStore(file)
