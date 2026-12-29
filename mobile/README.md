@@ -3,9 +3,8 @@
 Only milestone 0 exists so far: a test build with the real broadcast service
 that sends a fixed test ID. There is no QR scanning or registration yet.
 
-**Milestone 0 status: not passed.** One short run has been made on a Galaxy S24
-(see below). The 3-hour test is still to do, and the current version's
-locked writes are recorded below.
+**Milestone 0 status: not passed.** Short runs have been made on a Galaxy S24
+(see below). The long locked run has no recorded result yet.
 
 This is a prototype with no authentication. It is not a secure system and is not
 proof of attendance.
