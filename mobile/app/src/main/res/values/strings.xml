@@ -45,7 +45,7 @@
 
     <string name="warning_bluetooth_off">Bluetooth is off.</string>
     <string name="warning_bluetooth_permission">The Nearby devices permission is missing.</string>
-    <string name="warning_notification_permission">Notifications are not allowed, so no broadcasting notice is shown.</string>
+    <string name="warning_notification_permission">Notifications are not allowed. The notification permission lets the app show that it is broadcasting.</string>
     <string name="warning_battery">Battery optimisation is on for this app, so broadcasting may be interrupted.</string>
 
     <string name="confirmation_overdue">Not confirmed yet. Keep the phone near the laptop, or scan a new code.</string>
@@ -54,4 +54,15 @@
     <string name="replace_confirm">Replace</string>
     <string name="continue_button">Continue</string>
     <string name="register_not_saved">The new code could not be saved. Scan it again.</string>
+
+    <string name="turn_on">Open Bluetooth settings</string>
+    <string name="allow_nearby">Allow nearby devices</string>
+    <string name="allow_notifications">Allow notifications</string>
+    <string name="battery_title">Keep broadcasting in the background</string>
+    <string name="battery_explain">Battery optimisation can stop %1$s while the phone is locked.</string>
+    <string name="battery_allow">Allow in background</string>
+    <string name="battery_done">%1$s is exempt from battery optimisation.</string>
+    <string name="samsung_explain">On Samsung phones, also add %1$s to Never sleeping apps. If it is not offered there, the battery exemption is enough.</string>
+    <string name="samsung_open">Open Never sleeping apps</string>
+    <string name="done">Done</string>
 </resources>

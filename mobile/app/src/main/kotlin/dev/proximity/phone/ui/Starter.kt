@@ -32,6 +32,11 @@ fun rememberStarter(onResult: (refused: Boolean) -> Unit): () -> Unit {
     }
     return {
         val missing = context.missingPermissions()
-        if (missing.isEmpty()) BroadcastService.start(context) else request.launch(missing.toTypedArray())
+        if (missing.isEmpty()) {
+            BroadcastService.start(context)
+        } else {
+            context.markAsked(missing)
+            request.launch(missing.toTypedArray())
+        }
     }
 }

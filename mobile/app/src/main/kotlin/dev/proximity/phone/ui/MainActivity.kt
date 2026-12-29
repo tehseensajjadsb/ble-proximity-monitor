@@ -66,6 +66,7 @@ private fun App() {
     var explaining by rememberSaveable { mutableStateOf(false) }
     var saveFailed by rememberSaveable { mutableStateOf(false) }
     var refused by rememberSaveable { mutableStateOf(false) }
+    var askBattery by rememberSaveable { mutableStateOf(false) }
     val start = rememberStarter { refused = it }
 
     fun register(deviceId: String) {
@@ -76,6 +77,8 @@ private fun App() {
         // Broadcast the new ID at once if possible, whatever happens to the dialog.
         if (context.hasBluetoothPermissions()) BroadcastService.start(context)
         if (context.missingPermissions().isNotEmpty()) explaining = true
+        // Samsung has a second list that Android cannot report on, so explain it regardless.
+        askBattery = isSamsung || !context.isExemptFromBatteryOptimisation()
     }
 
     if (scanning) {
@@ -133,6 +136,10 @@ private fun App() {
                 }) { Text(stringResource(R.string.continue_button)) }
             },
         )
+    }
+    // One question at a time: permissions first.
+    if (askBattery && !explaining && !scanning && toReplace == null) {
+        BatteryDialog(onDone = { askBattery = false })
     }
     if (saveFailed) {
         AlertDialog(

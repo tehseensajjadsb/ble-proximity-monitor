@@ -1,8 +1,8 @@
 # Phone app
 
-Milestones 1 (`protocol` and `state`), 2 (scan and status screens), 3
-(registration with the service) and 4 (restart after a reboot, app update and
-Bluetooth off and on) are done, and milestone 4 has been reviewed.
+Milestones 1 to 5 are done: protocol and state, the two screens, registration,
+restart after a reboot, update or Bluetooth toggle, and permissions and battery
+optimisation. Milestone 6, the end-to-end test, has been run in part.
 
 **Milestone 0 status: not passed.** On 2026-12-30 the project owner dropped the
 long locked-phone test and moved on. Only short runs have been made on a Galaxy
@@ -57,9 +57,15 @@ After changing a dependency, update the lock file:
 | Notifications, Android 13+ | When you tap Start | Show that it is broadcasting. Optional. |
 
 The camera is asked for on the scan screen, to read the QR code. The app never
-scans for Bluetooth devices and asks for no location permission. `RECEIVE_BOOT_COMPLETED` is granted at
-install, to restart after a reboot. The battery exemption prompt belongs to a
-later milestone and is not declared.
+scans for Bluetooth devices and asks for no location permission.
+`RECEIVE_BOOT_COMPLETED` is granted at install, to restart after a reboot.
+
+After registration the app asks to be exempted from battery optimisation
+(`REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`). On Samsung phones it also offers a
+button to the "Never sleeping apps" list. Each warning on the status screen has
+a button that goes to where it can be put right. Google Play restricts which
+apps may ask for the exemption this way, which matters only if this app is ever
+published there.
 
 The results above are from version 0.0.1-m0 (commit `3adc04c`). A second run of
 it (run A2) logged all four statuses, including `conflict`, with `locked=true`.
@@ -136,7 +142,7 @@ adb exec-out run-as dev.proximity.phone cat no_backup/events.log > phone-events.
 ```
 
 For reliable broadcasting on Samsung phones, set Settings > Apps > Beacon >
-Battery > **Unrestricted**. The app does not ask for this yet.
+Battery > **Unrestricted**, which is what the exemption prompt does.
 
 ## Testing without the desktop app
 

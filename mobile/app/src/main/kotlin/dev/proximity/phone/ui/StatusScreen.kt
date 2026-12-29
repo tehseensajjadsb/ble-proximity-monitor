@@ -2,6 +2,7 @@ package dev.proximity.phone.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -17,6 +18,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -50,19 +52,26 @@ data class StatusUi(
     val conditions: Conditions = Conditions(),
     val permissionDenied: Boolean = false,
     val confirmationOverdue: Boolean = false,
+    val samsung: Boolean = false,
+)
+
+data class StatusActions(
+    val start: () -> Unit = {},
+    val stop: () -> Unit = {},
+    val scan: () -> Unit = {},
+    val openSettings: () -> Unit = {},
+    val turnOnBluetooth: () -> Unit = {},
+    val allowBluetooth: () -> Unit = {},
+    val allowNotifications: () -> Unit = {},
+    val allowBackground: () -> Unit = {},
+    val openNeverSleeping: () -> Unit = {},
 )
 
 private val startable =
     setOf(BroadcastState.STOPPED, BroadcastState.NO_PERMISSION, BroadcastState.REFUSED)
 
 @Composable
-fun StatusScreen(
-    ui: StatusUi,
-    onStart: () -> Unit,
-    onStop: () -> Unit,
-    onScan: () -> Unit,
-    onOpenSettings: () -> Unit,
-) {
+fun StatusScreen(ui: StatusUi, actions: StatusActions) {
     Column(
         Modifier
             .fillMaxSize()
@@ -75,27 +84,29 @@ fun StatusScreen(
         Text(stringResource(R.string.disclosure))
 
         StatusCard(ui.status, ui.statusAt, ui.confirmationOverdue)
-        Warnings(ui.conditions)
+        Warnings(ui.conditions, actions)
 
         Text(stringResource(broadcastText(ui.broadcast)), style = MaterialTheme.typography.titleMedium)
         if (ui.broadcast in startable) {
-            if (ui.conditions.bluetoothPermissionMissing) {
-                Text(stringResource(R.string.explain_bluetooth, stringResource(R.string.counterpart_name)))
-            }
-            if (ui.conditions.notificationPermissionMissing) {
-                Text(stringResource(R.string.explain_notifications))
-            }
             // Before registration there is nothing to broadcast.
-            Button(onClick = onStart, enabled = ui.deviceId != null) { Text(stringResource(R.string.start)) }
+            Button(onClick = actions.start, enabled = ui.deviceId != null) { Text(stringResource(R.string.start)) }
         } else {
-            Button(onClick = onStop) { Text(stringResource(R.string.stop)) }
+            Button(onClick = actions.stop) { Text(stringResource(R.string.stop)) }
         }
         if (ui.permissionDenied) {
             Text(stringResource(R.string.permission_denied))
-            OutlinedButton(onClick = onOpenSettings) { Text(stringResource(R.string.open_settings)) }
+            OutlinedButton(onClick = actions.openSettings) { Text(stringResource(R.string.open_settings)) }
         }
 
-        OutlinedButton(onClick = onScan) { Text(stringResource(R.string.scan_new_code)) }
+        OutlinedButton(onClick = actions.scan) { Text(stringResource(R.string.scan_new_code)) }
+        // Android cannot say whether the app is on Samsung's list, so the way there stays.
+        if (ui.samsung) {
+            Text(
+                stringResource(R.string.samsung_explain, stringResource(R.string.app_name)),
+                style = MaterialTheme.typography.bodySmall,
+            )
+            OutlinedButton(onClick = actions.openNeverSleeping) { Text(stringResource(R.string.samsung_open)) }
+        }
         Text(
             stringResource(R.string.identifiers, ui.deviceId ?: "\u2013", ui.instanceId),
             style = MaterialTheme.typography.bodySmall,
@@ -136,23 +147,45 @@ private fun StatusCard(status: Status, statusAt: String?, confirmationOverdue: B
 }
 
 @Composable
-private fun Warnings(conditions: Conditions) {
-    if (conditions.bluetoothOff) Warning(R.string.warning_bluetooth_off)
-    if (conditions.bluetoothPermissionMissing) Warning(R.string.warning_bluetooth_permission)
-    if (conditions.notificationPermissionMissing) Warning(R.string.warning_notification_permission)
-    if (conditions.batteryOptimised) Warning(R.string.warning_battery)
+private fun Warnings(conditions: Conditions, actions: StatusActions) {
+    if (conditions.bluetoothOff) {
+        Warning(stringResource(R.string.warning_bluetooth_off), R.string.turn_on, actions.turnOnBluetooth)
+    }
+    if (conditions.bluetoothPermissionMissing) {
+        Warning(
+            stringResource(R.string.explain_bluetooth, stringResource(R.string.counterpart_name)),
+            R.string.allow_nearby,
+            actions.allowBluetooth,
+        )
+    }
+    if (conditions.notificationPermissionMissing) {
+        Warning(
+            stringResource(R.string.warning_notification_permission),
+            R.string.allow_notifications,
+            actions.allowNotifications,
+        )
+    }
+    if (conditions.batteryOptimised) {
+        Warning(stringResource(R.string.warning_battery), R.string.battery_allow, actions.allowBackground)
+    }
 }
 
+/** What is wrong, and a button that goes where it can be put right. */
 @Composable
-private fun Warning(text: Int) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
+private fun Warning(text: String, action: Int, onClick: () -> Unit) {
+    Row(verticalAlignment = Alignment.Top) {
         Icon(
             painterResource(R.drawable.ic_warning),
             null,
             Modifier.padding(end = 12.dp),
             tint = MaterialTheme.colorScheme.error,
         )
-        Text(stringResource(text))
+        Column {
+            Text(text)
+            TextButton(onClick = onClick, contentPadding = PaddingValues(0.dp)) {
+                Text(stringResource(action))
+            }
+        }
     }
 }
 
@@ -181,10 +214,7 @@ private fun StatusScreenPreview(@PreviewParameter(Statuses::class) status: Statu
                     instanceId = "a1b2c3d4",
                     conditions = Conditions(batteryOptimised = status == Status.WAITING),
                 ),
-                onStart = {},
-                onStop = {},
-                onScan = {},
-                onOpenSettings = {},
+                StatusActions(),
             )
         }
     }
