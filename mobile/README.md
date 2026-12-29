@@ -1,8 +1,9 @@
 # Phone app
 
-Milestones 1 (`protocol` and `state`), 2 (scan and status screens) and 3
-(registration with the service) are done. Restart after a reboot or update is
-milestone 4 and is not built.
+Milestones 1 (`protocol` and `state`), 2 (scan and status screens), 3
+(registration with the service) and 4 (restart after a reboot, app update and
+Bluetooth off and on) are done. The review due after milestone 4 has not been
+made yet.
 
 **Milestone 0 status: not passed.** On 2026-12-30 the project owner dropped the
 long locked-phone test and moved on. Only short runs have been made on a Galaxy
@@ -57,8 +58,9 @@ After changing a dependency, update the lock file:
 | Notifications, Android 13+ | When you tap Start | Show that it is broadcasting. Optional. |
 
 The camera is asked for on the scan screen, to read the QR code. The app never
-scans for Bluetooth devices and asks for no location permission. Boot restart and
-the battery exemption prompt belong to later milestones and are not declared.
+scans for Bluetooth devices and asks for no location permission. `RECEIVE_BOOT_COMPLETED` is granted at
+install, to restart after a reboot. The battery exemption prompt belongs to a
+later milestone and is not declared.
 
 The results above are from version 0.0.1-m0 (commit `3adc04c`). A second run of
 it (run A2) logged all four statuses, including `conflict`, with `locked=true`.
@@ -81,6 +83,11 @@ connectable; status writes and rejections matched section 4.5, including with a
 PIN lock; broadcasting resumed after disconnects, after Bluetooth off and on,
 and after the process was killed; Stop ended it. An emulator has no radio and no
 Samsung power management, so none of this counts towards milestone 0.
+
+For milestone 4, the emulator kept broadcasting, or resumed it, after being
+swiped from recents, an app update, Bluetooth off and on, and a reboot (after
+unlock). After Stop, neither a reboot nor an update started it. None of this has
+been tried on the S24.
 
 ## Results so far on a Galaxy S24
 
@@ -142,6 +149,11 @@ including this README, still has to be edited by hand.
 
 ## Notes and decisions
 
+- A force stop blocks the app until it is opened again. Opening it then resumes
+  broadcasting, unless Stop had been pressed. Android 15 and later do this by
+  sending the boot broadcast.
+- After a reboot, broadcasting starts again only once the phone has been
+  unlocked. Before that Android keeps the saved state unreadable.
 - Scanning a code while broadcasting closes and reopens the Bluetooth session, so
   nothing sent for the old ID can apply to the new one.
 - Scanning the ID already held changes no status, because the desktop does not
@@ -175,5 +187,3 @@ including this README, still has to be edited by hand.
   Nothing disconnects it.
 - The refused-restart notification and a failed state save have not been
   triggered on any device.
-- Restart after a reboot or app update is milestone 4 and is not built. After
-  either, open the app and tap Start.

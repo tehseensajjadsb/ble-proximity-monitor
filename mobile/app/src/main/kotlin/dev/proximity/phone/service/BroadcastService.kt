@@ -3,9 +3,7 @@ package dev.proximity.phone.service
 import android.annotation.SuppressLint
 import android.app.KeyguardManager
 import android.app.Notification
-import android.app.NotificationChannel
 import android.app.NotificationManager
-import android.app.PendingIntent
 import android.app.Service
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothManager
@@ -27,7 +25,6 @@ import dev.proximity.phone.state.EventLog
 import dev.proximity.phone.state.StateStore
 import dev.proximity.phone.state.Status
 import dev.proximity.phone.state.utcNow
-import dev.proximity.phone.ui.MainActivity
 import dev.proximity.phone.ui.broadcastText
 import dev.proximity.phone.ui.statusTitle
 
@@ -95,13 +92,7 @@ class BroadcastService : Service(), StatusGattServer.Listener {
     override fun onCreate() {
         super.onCreate()
         log("app version ${packageManager.getPackageInfo(packageName, 0).versionName}")
-        getSystemService(NotificationManager::class.java).createNotificationChannel(
-            NotificationChannel(
-                CHANNEL_ID,
-                getString(dev.proximity.phone.R.string.channel_name),
-                NotificationManager.IMPORTANCE_LOW,
-            ),
-        )
+        createChannel()
         // System broadcasts need no exported flag, and Bluetooth's come from outside the system UID.
         registerReceiver(bluetoothReceiver, IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED))
         registerReceiver(
@@ -143,12 +134,15 @@ class BroadcastService : Service(), StatusGattServer.Listener {
             return stop(BroadcastState.STOPPED)
         }
         val state = store.state.value
-        if (intent?.action == ACTION_START) {
-            log("start requested")
-            // A start from the UI must reach the foreground, even if it then stops at once.
+        val action = intent?.action
+        if (action == ACTION_START || action == ACTION_RESTORE) {
+            log(if (action == ACTION_START) "start requested" else "restore requested")
+            // Started with startForegroundService, so reach the foreground even to stop at once.
             if (!enterForegroundOrAlert()) return stop(BroadcastState.REFUSED)
             if (state.deviceId == null) return stop(BroadcastState.STOPPED)
-            if (!store.update { it.copy(broadcastEnabled = true) }) {
+            // Only the user turns broadcasting back on.
+            if (action == ACTION_RESTORE && !state.broadcastEnabled) return stop(BroadcastState.STOPPED)
+            if (action == ACTION_START && !store.update { it.copy(broadcastEnabled = true) }) {
                 log("could not save the state; a restart will not resume broadcasting")
             }
         } else {
@@ -209,24 +203,6 @@ class BroadcastService : Service(), StatusGattServer.Listener {
         log("could not enter the foreground: ${e.javaClass.simpleName}")
         false
     }
-
-    /** An ordinary notification, which outlives the service. Tapping it opens the app. */
-    private fun alert(title: Int) {
-        val alert = Notification.Builder(this, CHANNEL_ID)
-            .setSmallIcon(dev.proximity.phone.R.drawable.ic_warning)
-            .setContentTitle(getString(title))
-            .setContentIntent(openApp())
-            .setAutoCancel(true)
-            .build()
-        getSystemService(NotificationManager::class.java).notify(ALERT_ID, alert)
-    }
-
-    private fun openApp(): PendingIntent = PendingIntent.getActivity(
-        this,
-        0,
-        Intent(this, MainActivity::class.java),
-        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
-    )
 
     private fun openBluetooth() {
         handler.removeCallbacks(retry)
@@ -416,10 +392,9 @@ class BroadcastService : Service(), StatusGattServer.Listener {
     companion object {
         private const val ACTION_START = "dev.proximity.phone.START"
         private const val ACTION_STOP = "dev.proximity.phone.STOP"
-        private const val CHANNEL_ID = "broadcast"
+        private const val ACTION_RESTORE = "dev.proximity.phone.RESTORE"
         private const val WAKE_LOCK_TAG = "proximity:broadcast"
         private const val NOTIFICATION_ID = 1
-        private const val ALERT_ID = 2
         private const val SERVICE_ADDED_TIMEOUT_MILLIS = 5_000L
 
         fun start(context: Context) {
@@ -429,6 +404,11 @@ class BroadcastService : Service(), StatusGattServer.Listener {
                 return
             }
             context.startForegroundService(Intent(context, BroadcastService::class.java).setAction(ACTION_START))
+        }
+
+        /** For the reboot and update receivers, which have already checked that it should run. */
+        fun restore(context: Context) {
+            context.startForegroundService(Intent(context, BroadcastService::class.java).setAction(ACTION_RESTORE))
         }
 
         /** Call only while the app is on screen. */
