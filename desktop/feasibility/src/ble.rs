@@ -7,7 +7,7 @@ use btleplug::platform::{Adapter, Manager, Peripheral, PeripheralId};
 use tokio::sync::watch;
 use tokio::time::{Instant, sleep, timeout};
 
-use crate::protocol::{Frame, STATUS_CHARACTERISTIC_UUID, STATUS_SERVICE_UUID, Status};
+use proximity_master::protocol::{Frame, STATUS_CHARACTERISTIC_UUID, STATUS_SERVICE_UUID, Status};
 
 /// The whole status write, split so that disconnecting always gets its share
 /// of the 10-second limit.

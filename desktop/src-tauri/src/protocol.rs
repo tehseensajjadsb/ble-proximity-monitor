@@ -1,6 +1,4 @@
 //! Bluetooth protocol, version 1 (spec section 4). No I/O and no UI code.
-//!
-//! QR payloads are not needed by the feasibility scanner and are not here yet.
 
 use uuid::{Uuid, uuid};
 
@@ -19,7 +17,6 @@ pub struct Frame {
 }
 
 impl Frame {
-    #[cfg_attr(not(test), expect(dead_code, reason = "the scanner only decodes"))]
     pub fn to_uuid(self) -> Uuid {
         let mut bytes = [0u8; 16];
         bytes[0..4].copy_from_slice(&FRAME_PREFIX);
@@ -61,6 +58,31 @@ impl Status {
         };
         [STATUS_VERSION, code]
     }
+
+    /// `None` for a wrong length, version or status.
+    pub fn from_bytes(bytes: &[u8]) -> Option<Self> {
+        match bytes {
+            [STATUS_VERSION, 0x01] => Some(Status::Active),
+            [STATUS_VERSION, 0x02] => Some(Status::Conflict),
+            [STATUS_VERSION, 0x03] => Some(Status::Replaced),
+            _ => None,
+        }
+    }
+}
+
+/// The text of the registration QR code.
+pub fn qr_payload(device_id: [u8; 6]) -> String {
+    format!(r#"{{"v":1,"id":"{}"}}"#, to_hex(&device_id))
+}
+
+/// Reads a QR payload. Unknown fields are ignored; any `v` other than the
+/// number 1, or a malformed `id`, is rejected.
+pub fn parse_qr_payload(text: &str) -> Option<[u8; 6]> {
+    let value: serde_json::Value = serde_json::from_str(text).ok()?;
+    if value.get("v")?.as_u64() != Some(1) {
+        return None;
+    }
+    parse_device_id(value.get("id")?.as_str()?)
 }
 
 /// Lowercase hex, the storage and display form of IDs.
@@ -168,6 +190,35 @@ mod tests {
             "",
         ] {
             assert_eq!(parse_device_id(bad), None, "{bad}");
+        }
+    }
+
+    #[test]
+    fn status_values_round_trip_and_reject_others() {
+        for status in [Status::Active, Status::Conflict, Status::Replaced] {
+            assert_eq!(Status::from_bytes(&status.to_bytes()), Some(status));
+        }
+        for bad in [&[][..], &[1], &[1, 1, 0], &[2, 1], &[1, 0], &[1, 4]] {
+            assert_eq!(Status::from_bytes(bad), None, "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn qr_payload_round_trip_and_rejections() {
+        let id = parse_device_id("7f3c9a524b1e").unwrap();
+        assert_eq!(qr_payload(id), r#"{"v":1,"id":"7f3c9a524b1e"}"#);
+        assert_eq!(parse_qr_payload(&qr_payload(id)), Some(id));
+        let extra = r#"{"id":"7f3c9a524b1e","v":1,"x":true}"#;
+        assert_eq!(parse_qr_payload(extra), Some(id));
+        for bad in [
+            r#"{"v":2,"id":"7f3c9a524b1e"}"#,
+            r#"{"v":"1","id":"7f3c9a524b1e"}"#,
+            r#"{"v":1.5,"id":"7f3c9a524b1e"}"#,
+            r#"{"v":1,"id":"7F3C9A524B1E"}"#,
+            r#"{"v":1}"#,
+            "7f3c9a524b1e",
+        ] {
+            assert_eq!(parse_qr_payload(bad), None, "{bad}");
         }
     }
 }

@@ -1,7 +1,6 @@
 //! Milestone 0 feasibility scanner. See `desktop/README.md`.
 
 mod ble;
-mod protocol;
 mod stats;
 
 use std::collections::BTreeMap;
@@ -18,7 +17,7 @@ use tokio::io::{AsyncBufReadExt as _, BufReader};
 use tokio::sync::{mpsc, watch};
 use tokio::time::{MissedTickBehavior, interval};
 
-use protocol::{Status, parse_device_id, to_hex};
+use proximity_master::protocol::{self, Status, parse_device_id, to_hex};
 use stats::{GapCheck, SourceChange, Sources, Stamp, Track, gap_check, summarise_rssi};
 
 /// How long `mark` collects signal readings.

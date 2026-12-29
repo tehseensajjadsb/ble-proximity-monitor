@@ -1,7 +1,55 @@
 # Desktop app
 
-Only milestone 0 exists so far: a command-line scanner in `feasibility/` that
-tests whether the Mac can reliably hear the phone. The app itself is not built.
+Milestone 1 is built: the protocol, database and engine in `src-tauri/`, run
+against a simulator. There is no window yet and no real scanning in the app.
+`feasibility/` is the command-line scanner from milestone 0.
+
+## Milestone 1
+
+```sh
+cd desktop/src-tauri
+cargo test
+```
+
+| Module | What it does |
+|---|---|
+| `protocol` | Frames, QR payload and status bytes |
+| `store` | SQLite schema, migrations and the queries for the screens |
+| `engine` | Registration, presence, conflicts, blacklist, sleep and crash handling, and which status to send |
+| `transport` | The interface to Bluetooth, and the simulator (debug builds only) |
+
+Acceptance tests 1 to 13 of the spec are automated. Test 14 (renaming) needs
+`tauri.conf.json`, which arrives with milestone 2; the check that the working
+names appear only in `branding.json` is already in place.
+
+### Decisions
+
+- The same frame with the same RSSI within 100 ms counts once. On macOS most
+  advertisements are reported twice, which would otherwise let two readings
+  pass for three or more.
+- `last_alive_at` is saved with every `enter` and `leave` as well as every
+  10 s, so a crash just after an entry cannot end the visit before it began.
+- A visit ends at the next matching event in the order written, not by time.
+- If a period is long enough but has fewer than 3 readings, the engine keeps
+  waiting until a third arrives or the signal drops out.
+- The engine also holds the retry timing for status writes (spec section 10);
+  connecting is still milestone 5.
+- The scanner now depends on the app crate for `protocol`.
+
+### Known problem: slow to mark someone present
+
+The S24 is heard in bursts about 6 s apart, longer than the 5 s smoothing
+window, which cancels a pending entry. Replaying the logs with strong signal,
+with listening started at 624 different moments:
+
+| Smoothing window | Time to "present": median | 9 in 10 within | Worst |
+|---|---|---|---|
+| 5 s (spec) | 13 s | 32 s | 81 s |
+| 7 s | 9 s | 12 s | 64 s |
+| 10 s | 9 s | 12 s | 64 s |
+
+The window stays at 5 s until the project owner decides. Entry time is still
+dated from the start of the successful period, so visits also start late.
 
 **Milestone 0 status: not passed. The long locked-phone run was dropped by the
 project owner on 2026-12-30**, as this is a small prototype. It is unknown
@@ -142,8 +190,7 @@ from all nearby devices (counted only, never identified).
 
 ## Notes and decisions
 
-- The scanner is a separate crate so it can be built without the app. Its
-  `protocol.rs` is written to move into the app in milestone 1.
+- The scanner is a separate crate. It uses `protocol` from the app crate.
 - A sighting comes only from a CoreBluetooth advertisement event that carried
   the frame. RSSI `127` ("not available") is dropped.
 - The status write is limited to 10 s: 8 s to connect and write, 2 s to
