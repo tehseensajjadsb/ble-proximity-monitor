@@ -4,7 +4,8 @@ Only milestone 0 exists so far: a test build with the real broadcast service
 that sends a fixed test ID. There is no QR scanning or registration yet.
 
 **Milestone 0 status: not passed.** One short run has been made on a Galaxy S24
-(see below). The 3-hour test and a status write while locked are still to do.
+(see below). The 3-hour test is still to do, and no write has yet been tested
+with the current version while the phone is locked.
 
 This is a prototype with no authentication. It is not a secure system and is not
 proof of attendance.
@@ -54,7 +55,8 @@ After changing a dependency, update the lock file:
 The app never scans and asks for no location permission. `CAMERA`, boot restart
 and the battery exemption prompt belong to later milestones and are not declared.
 
-The results above are from version 0.0.1-m0 (commit `3adc04c`).
+The results above are from version 0.0.1-m0 (commit `3adc04c`). A second run of
+it (run A2) logged all four statuses, including `conflict`, with `locked=true`.
 
 On version 0.0.3-m0 (commit `310d630`), a 1-minute run on the S24 (run A3):
 longest gap 7.9 s, and four status writes were logged, all with the screen on.
