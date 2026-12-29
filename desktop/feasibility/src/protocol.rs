@@ -19,6 +19,7 @@ pub struct Frame {
 }
 
 impl Frame {
+    #[cfg_attr(not(test), expect(dead_code, reason = "the scanner only decodes"))]
     pub fn to_uuid(self) -> Uuid {
         let mut bytes = [0u8; 16];
         bytes[0..4].copy_from_slice(&FRAME_PREFIX);
