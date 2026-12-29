@@ -54,12 +54,18 @@ pub enum SourceChange {
     Returned,
 }
 
+/// How long an earlier source may still be heard after a new one appears. A
+/// phone that restarts advertising can overlap the old and new advertisements.
+const HANDOVER: TimeDelta = TimeDelta::seconds(5);
+
 /// Which Bluetooth peripherals have sent one phone's identity. A phone that
-/// changes its address never goes back to the old one.
+/// changes its address stops using the old one after a short overlap.
 #[derive(Debug)]
 pub struct Sources<T> {
     current: T,
     replaced: Vec<T>,
+    /// When a source not seen before last appeared.
+    newest_at: Option<Stamp>,
     pub returns: u32,
 }
 
@@ -68,11 +74,12 @@ impl<T: PartialEq> Sources<T> {
         Self {
             current: first,
             replaced: Vec::new(),
+            newest_at: None,
             returns: 0,
         }
     }
 
-    pub fn heard(&mut self, source: T) -> SourceChange {
+    pub fn heard(&mut self, source: T, now: Stamp) -> SourceChange {
         if source == self.current {
             return SourceChange::Same;
         }
@@ -82,11 +89,14 @@ impl<T: PartialEq> Sources<T> {
         }
         self.replaced
             .push(std::mem::replace(&mut self.current, source));
-        if known.is_some() {
+        if known.is_none() {
+            self.newest_at = Some(now);
+            SourceChange::New
+        } else if self.newest_at.is_some_and(|at| now.since(at) <= HANDOVER) {
+            SourceChange::Same
+        } else {
             self.returns += 1;
             SourceChange::Returned
-        } else {
-            SourceChange::New
         }
     }
 }
@@ -229,15 +239,37 @@ mod tests {
     #[test]
     fn a_source_coming_back_means_two_transmitters() {
         let mut sources = Sources::new('a');
-        assert_eq!(sources.heard('a'), SourceChange::Same);
-        assert_eq!(sources.heard('b'), SourceChange::New);
-        assert_eq!(sources.heard('c'), SourceChange::New);
+        assert_eq!(sources.heard('a', at(0)), SourceChange::Same);
+        assert_eq!(sources.heard('b', at(10)), SourceChange::New);
+        assert_eq!(sources.heard('c', at(20)), SourceChange::New);
         assert_eq!(sources.returns, 0);
-        assert_eq!(sources.heard('a'), SourceChange::Returned);
-        assert_eq!(sources.heard('c'), SourceChange::Returned);
+        assert_eq!(sources.heard('a', at(30)), SourceChange::Returned);
+        assert_eq!(sources.heard('c', at(31)), SourceChange::Returned);
         assert_eq!(sources.returns, 2);
     }
 
+    #[test]
+    fn an_overlap_during_a_handover_is_not_a_second_transmitter() {
+        let mut sources = Sources::new('a');
+        assert_eq!(sources.heard('b', at(100)), SourceChange::New);
+        assert_eq!(sources.heard('a', at(101)), SourceChange::Same);
+        assert_eq!(sources.heard('b', at(102)), SourceChange::Same);
+        // A later handover, overlapping with the source that flickered before.
+        assert_eq!(sources.heard('c', at(900)), SourceChange::New);
+        assert_eq!(sources.heard('b', at(901)), SourceChange::Same);
+        assert_eq!(sources.heard('c', at(902)), SourceChange::Same);
+        assert_eq!(sources.returns, 0);
+    }
+
+    #[test]
+    fn alternation_that_outlasts_a_handover_is_counted() {
+        let mut sources = Sources::new('a');
+        sources.heard('b', at(0));
+        for t in 1..=20 {
+            sources.heard(if t % 2 == 0 { 'b' } else { 'a' }, at(t));
+        }
+        assert_eq!(sources.returns, 15);
+    }
     #[test]
     fn longest_gap_is_between_sightings() {
         let mut track = Track::new(at(0));

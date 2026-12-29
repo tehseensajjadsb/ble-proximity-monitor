@@ -147,7 +147,7 @@ impl Scanner {
                 log.line(now, &format!("first sighting after the {write}: {waited}"));
             }
             let source = sighting.peripheral.clone();
-            match phone.sources.heard(source.clone()) {
+            match phone.sources.heard(source.clone(), stamp) {
                 SourceChange::Same => {}
                 SourceChange::New => log.line(
                     now,
