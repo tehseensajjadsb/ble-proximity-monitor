@@ -100,10 +100,8 @@ bundle identifier and database name do not change.
 
 ## Not done yet
 
-- **Windows: real Bluetooth does not work yet.** The Bluetooth library reports a
-  phone's ID there only the first time it is heard, so presence would not hold.
-  The app has not been built or run on Windows. The simulator does not depend on
-  this.
+- **Windows has not been built or run.** Its Bluetooth code has only been
+  type-checked from a Mac. See the test below.
 - The built Mac app has not been opened and tried by a person.
 - Linux is left out for now, by the owner's decision.
 
@@ -125,6 +123,19 @@ The results are in `src-tauri/target/release/bundle/`.
 - **Windows:** install Rust (MSVC toolchain), Node 22.12 or later and the
   Visual Studio C++ Build Tools first. The installers carry the WebView2
   runtime, so installing needs no internet, at the cost of about 130 MB more.
+
+## Testing on Windows
+
+Needs a Windows 10 or later PC with Bluetooth Low Energy. Build as above, or run
+`npm run tauri dev`. Then follow **Testing with a real phone**, and also:
+
+- Check that **Live** stays Present for several minutes while the phone sits
+  still. This is the part that differs most from the Mac.
+- Send back `%APPDATA%\dev.proximity.master\logs\app.log` and any build errors.
+
+On Windows the scanner is Windows' own (`transport/ble/windows_scan.rs`), by the
+owner's decision, because `btleplug` reports a phone's ID there only once. It
+keeps no device list, so **Nearby devices kept in memory** has little effect.
 
 ## Milestone 1
 

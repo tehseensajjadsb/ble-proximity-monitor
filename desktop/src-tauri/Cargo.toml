@@ -7,7 +7,7 @@ publish = false
 [features]
 default = ["app"]
 # The window and its commands. The command-line scanner turns this off.
-app = ["dep:tauri", "dep:tauri-build", "dep:qrcode", "tokio/time", "tokio/macros", "dep:tauri-plugin-single-instance", "dep:objc2-foundation", "dep:btleplug", "dep:futures", "dep:tauri-plugin-log"]
+app = ["dep:tauri", "dep:tauri-build", "dep:qrcode", "tokio/time", "tokio/macros", "dep:tauri-plugin-single-instance", "dep:objc2-foundation", "dep:btleplug", "dep:futures", "dep:tauri-plugin-log", "dep:windows"]
 
 [[bin]]
 name = "proximity-master"
@@ -40,3 +40,7 @@ tauri-build = { version = "2", optional = true , features = [] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2-foundation = { version = "0.3", features = ["NSProcessInfo", "NSString"], optional = true }
+
+[target.'cfg(windows)'.dependencies]
+# The version `btleplug` uses, so nothing is built twice.
+windows = { version = "0.62", features = ["Devices_Bluetooth_Advertisement", "Foundation", "Foundation_Collections"], optional = true }

@@ -2689,6 +2689,7 @@ dependencies = [
  "thiserror 2.0.27",
  "tokio",
  "uuid",
+ "windows",
 ]
 
 [[package]]

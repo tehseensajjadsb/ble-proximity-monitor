@@ -1,31 +1,45 @@
 //! Real Bluetooth, using `btleplug` (spec sections 9, 10 and 13). The radio
-//! handling is the one proven by the milestone 0 scanner.
+//! handling is the one proven by the milestone 0 scanner. Windows scans
+//! differently; see `windows_scan`.
+
+#[cfg(windows)]
+mod windows_scan;
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
-use btleplug::api::{Central as _, CentralEvent, CentralState, Manager as _, Peripheral as _};
-use btleplug::api::{ScanFilter, WriteType};
-use btleplug::platform::{Adapter, Manager, Peripheral, PeripheralId};
-use chrono::Utc;
-use futures::StreamExt as _;
+use btleplug::api::{Central as _, Peripheral as _, WriteType};
+use btleplug::platform::{Adapter, Peripheral, PeripheralId};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
-use tokio::time::{Instant, sleep, sleep_until, timeout};
+use tokio::time::{sleep, timeout};
 use uuid::Uuid;
 
-use super::{Handle, SendError, Sighting, StopReason, Transport, TransportEvent};
+use super::{Handle, SendError, StopReason, Transport, TransportEvent};
 use crate::protocol::{Frame, STATUS_CHARACTERISTIC_UUID, STATUS_SERVICE_UUID, Status};
+
+// Used only by the scanner that Windows replaces.
+#[cfg(not(windows))]
+use {
+    super::Sighting,
+    btleplug::api::{CentralEvent, CentralState, Manager as _, ScanFilter},
+    btleplug::platform::Manager,
+    chrono::Utc,
+    futures::StreamExt as _,
+    tokio::time::{Instant, sleep_until},
+};
 
 /// Before trying the adapter again after a failure.
 const RETRY: Duration = Duration::from_secs(5);
 /// Connect, discover and write. With the disconnect, at most 10 seconds.
 const WRITE_TIMEOUT: Duration = Duration::from_secs(8);
 const DISCONNECT_TIMEOUT: Duration = Duration::from_secs(2);
+#[cfg(not(windows))]
 /// `btleplug` keeps every device it hears, not only phones, and each costs some
 /// 22 KB. Its list is cleared when it holds as many as the settings allow, or
 /// after this long.
 const CLEAR_EVERY: Duration = Duration::from_secs(3600);
+#[cfg(not(windows))]
 /// A clear that has to wait for a status write is tried again this soon.
 const CLEAR_LATER: Duration = Duration::from_secs(5);
 /// CoreBluetooth reports 127 when it has no signal strength for a packet.
@@ -52,6 +66,7 @@ impl Radio {
     }
 }
 
+#[cfg(not(windows))]
 /// What has been heard since the device list was last cleared.
 struct Heard {
     devices: usize,
@@ -59,6 +74,7 @@ struct Heard {
     clear_at: Instant,
 }
 
+#[cfg(not(windows))]
 impl Heard {
     fn new(now: Instant) -> Self {
         Self {
@@ -73,6 +89,7 @@ impl Heard {
     }
 }
 
+#[cfg(not(windows))]
 /// Development builds can shorten the hour, to check that scanning survives a
 /// clear.
 fn clear_every() -> Duration {
@@ -110,7 +127,10 @@ impl BleTransport {
 async fn scan(radio: Arc<Radio>, events: UnboundedSender<TransportEvent>) {
     let mut last = String::new();
     while !events.is_closed() {
+        #[cfg(not(windows))]
         let (reason, error) = scan_once(&radio, &events).await;
+        #[cfg(windows)]
+        let (reason, error) = windows_scan::scan_once(&radio, &events).await;
         // The same failure every few seconds is written down once.
         if error != last {
             log::warn!("scanning stopped: {error}");
@@ -129,6 +149,7 @@ fn stop_reason(error: &btleplug::Error) -> StopReason {
     }
 }
 
+#[cfg(not(windows))]
 /// Runs one adapter until it fails.
 async fn scan_once(
     radio: &Radio,
@@ -196,6 +217,7 @@ async fn scan_once(
     }
 }
 
+#[cfg(not(windows))]
 /// Frees what is kept for every device heard. Phones are found again at their
 /// next advertisement.
 async fn clear(radio: &Radio, adapter: &Adapter, heard: &mut Heard) {
@@ -227,6 +249,7 @@ fn frames(services: &[Uuid], rssi: Option<i16>) -> Vec<(Frame, i16)> {
     found.map(|frame| (frame, rssi)).collect()
 }
 
+#[cfg(not(windows))]
 /// Turns one fresh advertisement into sightings. The list of known devices is
 /// never polled.
 async fn hear(
@@ -273,10 +296,12 @@ impl Transport for BleTransport {
         let id = locked(&self.radio.peripherals).get(handle).cloned();
         let id = id.ok_or_else(|| failed("that phone was never heard"))?;
         // Forgotten after a disconnect until heard again; the engine retries.
-        let peripheral = adapter
-            .peripheral(&id)
-            .await
-            .map_err(|e| SendError(e.to_string()))?;
+        #[cfg(not(windows))]
+        let found = adapter.peripheral(&id).await;
+        // The Windows scanner does not go through `btleplug`, so it is told now.
+        #[cfg(windows)]
+        let found = adapter.add_peripheral(&id).await;
+        let peripheral = found.map_err(|e| SendError(e.to_string()))?;
         let result = timeout(WRITE_TIMEOUT, write(&peripheral, status))
             .await
             .unwrap_or_else(|_| Err(failed("timed out")));
@@ -285,6 +310,11 @@ impl Transport for BleTransport {
             Ok(Ok(())) => {}
             Ok(Err(e)) => log::warn!("could not disconnect: {e}"),
             Err(_) => log::warn!("could not disconnect: timed out"),
+        }
+        // Or `btleplug` would keep every address a phone has ever had.
+        #[cfg(windows)]
+        if let Err(e) = adapter.clear_peripherals().await {
+            log::warn!("could not clear the device list: {e}");
         }
         result
     }
@@ -329,6 +359,7 @@ mod tests {
         assert!(frames(&[STATUS_SERVICE_UUID], Some(-60)).is_empty());
     }
 
+    #[cfg(not(windows))]
     #[test]
     fn the_device_list_is_cleared_when_full_or_old() {
         let now = Instant::now();
