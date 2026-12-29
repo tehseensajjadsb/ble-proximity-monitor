@@ -54,12 +54,17 @@ After changing a dependency, update the lock file:
 The app never scans and asks for no location permission. `CAMERA`, boot restart
 and the battery exemption prompt belong to later milestones and are not declared.
 
-The S24 runs use the build of commit `3adc04c` (version 0.0.1-m0). Later changes to restarting
-advertising, storage and the log have been run only on the emulator.
+The results above are from version 0.0.1-m0 (commit `3adc04c`).
+
+On version 0.0.3-m0 (commit `310d630`), a 1-minute run on the S24 (run A3):
+longest gap 7.9 s, and four status writes were logged, all with the screen on.
+A 3-hour run of this version started on 2026-12-29 at 19:09 UTC; its result is
+not yet known. A run without failures does not exercise the wake lock or the
+retry code.
 
 ## What has been checked without hardware
 
-On 2026-12-29, on an Android 17 emulator with a virtual BLE central (Bumble):
+On 2026-12-29 and 30, on an Android 17 emulator with a virtual BLE central (Bumble):
 the advertisement carried only flags and the test vector UUID, and was
 connectable; status writes and rejections matched section 4.5, including with a
 PIN lock; broadcasting resumed after disconnects, after Bluetooth off and on,
@@ -168,7 +173,7 @@ including this README, still has to be edited by hand.
 
 ## Known problems and limits
 
-- Only one short run has been made on a real radio.
+- Real-radio testing so far is short runs only.
 - Android 8 to 16 have not been run at all.
 - After 10 minutes of continuous failures the app stops keeping the processor
   awake, so later retries can be slower than the spec's delays.
