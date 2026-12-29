@@ -323,14 +323,19 @@ impl Transport for BleTransport {
 /// Connect, discover, write with response.
 async fn write(peripheral: &Peripheral, status: Status) -> Result<(), SendError> {
     let during = |what: &str, e: btleplug::Error| SendError(format!("{what}: {e}"));
+    // If the time limit is reached, the log shows how far this got.
+    let started = std::time::Instant::now();
+    let done = |step: &str| log::info!("{step} after {} ms", started.elapsed().as_millis());
     peripheral
         .connect()
         .await
         .map_err(|e| during("connect failed", e))?;
+    done("connected");
     peripheral
         .discover_services()
         .await
         .map_err(|e| during("service discovery failed", e))?;
+    done("discovered services");
     let characteristic = peripheral
         .characteristics()
         .into_iter()
@@ -339,7 +344,9 @@ async fn write(peripheral: &Peripheral, status: Status) -> Result<(), SendError>
     peripheral
         .write(&characteristic, &status.to_bytes(), WriteType::WithResponse)
         .await
-        .map_err(|e| during("write failed", e))
+        .map_err(|e| during("write failed", e))?;
+    done("written");
+    Ok(())
 }
 
 #[cfg(test)]

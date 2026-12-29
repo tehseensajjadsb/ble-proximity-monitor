@@ -7,9 +7,10 @@
 //! reports whether the radio is on, and writes statuses.
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use btleplug::api::{BDAddr, Central as _, CentralEvent, CentralState, Manager as _};
-use btleplug::platform::{Manager, PeripheralId};
+use btleplug::platform::{Adapter, Manager, PeripheralId};
 use chrono::Utc;
 use futures::StreamExt as _;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
@@ -116,6 +117,17 @@ fn report(
     }
 }
 
+/// Whether the radio turns out to be off, allowing it 2 seconds to say so.
+async fn turned_off(adapter: &Adapter) -> bool {
+    for _ in 0..10 {
+        if let Ok(CentralState::PoweredOff) = adapter.adapter_state().await {
+            return true;
+        }
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
+    false
+}
+
 /// Runs one adapter until it fails.
 pub(super) async fn scan_once(
     radio: &Arc<Radio>,
@@ -175,8 +187,9 @@ pub(super) async fn scan_once(
                     Some(_) => {}
                 },
                 why = ended => {
-                    // Turning Bluetooth off also stops the watcher.
-                    if let Ok(CentralState::PoweredOff) = adapter.adapter_state().await {
+                    // Turning Bluetooth off also stops the watcher, perhaps
+                    // before the radio reads as off.
+                    if turned_off(&adapter).await {
                         break CentralState::PoweredOff;
                     }
                     let why = why.unwrap_or_else(|| "the watcher went away".into());

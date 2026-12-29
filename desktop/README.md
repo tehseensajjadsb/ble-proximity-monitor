@@ -126,11 +126,19 @@ The results are in `src-tauri/target/release/bundle/`.
 
 ## Testing on Windows
 
-Needs a Windows 10 or later PC with Bluetooth Low Energy. Build as above, or run
+Needs a Windows 10 or later PC with Bluetooth Low Energy. The app must be built
+for the PC's own processor type: on an ARM PC, an x64 build is likely to find no
+Bluetooth adapter
+([Microsoft](https://learn.microsoft.com/en-us/uwp/api/windows.devices.bluetooth.bluetoothadapter.getradioasync)). Build as above, or run
 `npm run tauri dev`. Then follow **Testing with a real phone**, and also:
 
 - Check that **Live** stays Present for several minutes while the phone sits
   still. This is the part that differs most from the Mac.
+- If a status does not reach the phone, the log shows how long each step took.
+  A write is given 8 seconds.
+- Sleep is not tested, by the owner's decision. Windows might stop delivering
+  advertisements after waking without saying so; if everyone stays Away after a
+  sleep, restart the app and send the log.
 - Send back `%APPDATA%\dev.proximity.master\logs\app.log` and any build errors.
 
 On Windows the scanner is Windows' own (`transport/ble/windows_scan.rs`), by the
