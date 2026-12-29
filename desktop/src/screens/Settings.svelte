@@ -8,6 +8,7 @@
     { key: 'enterSeconds', label: 'Enter time (seconds)', min: 1, max: 60 },
     { key: 'leaveRssi', label: 'Leave signal (dBm)', min: -100, max: -20 },
     { key: 'leaveSeconds', label: 'Leave time (seconds)', min: 5, max: 3600 },
+    { key: 'deviceLimit', label: 'Nearby devices kept in memory', min: 50, max: 5000 },
   ] as const;
 
   let form = $state<Settings | null>(null);
@@ -40,6 +41,11 @@
         </label>
       {/each}
       <p>The leave signal must be lower than the enter signal.</p>
+      <p>
+        Nearby devices means any Bluetooth device, not users. The list is emptied
+        when it reaches this number, or every hour. A change to it applies after
+        the app is restarted.
+      </p>
       <button class="primary">Save</button>
       {#if saved}<span class="notice" role="status">Saved.</span>{/if}
     </form>

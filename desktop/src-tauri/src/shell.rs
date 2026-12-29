@@ -14,7 +14,7 @@ struct HasTray(bool);
 pub fn set_up(app: &AppHandle) {
     let tray = build_tray(app);
     if let Err(error) = &tray {
-        eprintln!("no tray, so closing the window minimises it: {error}");
+        log::warn!("no tray, so closing the window minimises it: {error}");
     }
     app.manage(HasTray(tray.is_ok()));
     stay_awake();
@@ -64,7 +64,7 @@ pub fn on_window_event(window: &Window, event: &WindowEvent) {
             window.minimize()
         };
         if let Err(error) = hidden {
-            eprintln!("could not hide the window: {error}");
+            log::warn!("could not hide the window: {error}");
         }
     }
 }

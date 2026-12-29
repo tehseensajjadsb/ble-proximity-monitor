@@ -11,7 +11,7 @@ use btleplug::platform::{Adapter, Manager, Peripheral, PeripheralId};
 use chrono::Utc;
 use futures::StreamExt as _;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
-use tokio::time::{sleep, timeout};
+use tokio::time::{Instant, sleep, sleep_until, timeout};
 use uuid::Uuid;
 
 use super::{Handle, SendError, Sighting, StopReason, Transport, TransportEvent};
@@ -22,16 +22,66 @@ const RETRY: Duration = Duration::from_secs(5);
 /// Connect, discover and write. With the disconnect, at most 10 seconds.
 const WRITE_TIMEOUT: Duration = Duration::from_secs(8);
 const DISCONNECT_TIMEOUT: Duration = Duration::from_secs(2);
+/// `btleplug` keeps every device it hears, not only phones, and each costs some
+/// 22 KB. Its list is cleared when it holds as many as the settings allow, or
+/// after this long.
+const CLEAR_EVERY: Duration = Duration::from_secs(3600);
+/// A clear that has to wait for a status write is tried again this soon.
+const CLEAR_LATER: Duration = Duration::from_secs(5);
 /// CoreBluetooth reports 127 when it has no signal strength for a packet.
 const RSSI_UNAVAILABLE: i16 = 127;
 
-#[derive(Default)]
 struct Radio {
+    max_devices: usize,
     adapter: Mutex<Option<Adapter>>,
     /// Phones heard, to connect back to. In memory only.
     peripherals: Mutex<HashMap<Handle, PeripheralId>>,
     /// One connection at a time.
     connection: tokio::sync::Mutex<()>,
+}
+
+impl Radio {
+    fn new(max_devices: usize) -> Self {
+        Self {
+            max_devices,
+            adapter: Mutex::default(),
+            // Allocated once: it is emptied before it could need more.
+            peripherals: Mutex::new(HashMap::with_capacity(max_devices)),
+            connection: tokio::sync::Mutex::default(),
+        }
+    }
+}
+
+/// What has been heard since the device list was last cleared.
+struct Heard {
+    devices: usize,
+    advertisements: u64,
+    clear_at: Instant,
+}
+
+impl Heard {
+    fn new(now: Instant) -> Self {
+        Self {
+            devices: 0,
+            advertisements: 0,
+            clear_at: now + clear_every(),
+        }
+    }
+
+    fn clear_due(&self, max_devices: usize, now: Instant) -> bool {
+        self.devices >= max_devices || now >= self.clear_at
+    }
+}
+
+/// Development builds can shorten the hour, to check that scanning survives a
+/// clear.
+fn clear_every() -> Duration {
+    let shortened = std::env::var("PROXIMITY_CLEAR_SECONDS")
+        .ok()
+        .filter(|_| cfg!(debug_assertions))
+        .and_then(|s| s.parse().ok())
+        .map(Duration::from_secs);
+    shortened.unwrap_or(CLEAR_EVERY)
 }
 
 fn locked<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -45,8 +95,8 @@ pub struct BleTransport {
 
 impl BleTransport {
     /// The transport, and the task that scans. The caller spawns the task.
-    pub fn new() -> (Self, impl Future<Output = ()> + Send + 'static) {
-        let radio = Arc::new(Radio::default());
+    pub fn new(max_devices: usize) -> (Self, impl Future<Output = ()> + Send + 'static) {
+        let radio = Arc::new(Radio::new(max_devices));
         let (sender, receiver) = unbounded_channel();
         let transport = Self {
             radio: radio.clone(),
@@ -58,10 +108,14 @@ impl BleTransport {
 
 /// Scans for as long as the app runs, starting over after any failure.
 async fn scan(radio: Arc<Radio>, events: UnboundedSender<TransportEvent>) {
+    let mut last = String::new();
     while !events.is_closed() {
         let (reason, error) = scan_once(&radio, &events).await;
-        log::warn!("scanning stopped: {error}");
-        eprintln!("scanning stopped: {error}");
+        // The same failure every few seconds is written down once.
+        if error != last {
+            log::warn!("scanning stopped: {error}");
+            last = error;
+        }
         *locked(&radio.adapter) = None;
         let _ = events.send(TransportEvent::ScanningStopped(reason));
         sleep(RETRY).await;
@@ -97,6 +151,7 @@ async fn scan_once(
         Err(e) => return failed(e),
     };
     *locked(&radio.adapter) = Some(adapter.clone());
+    let mut heard = Heard::new(Instant::now());
 
     loop {
         match state {
@@ -105,9 +160,11 @@ async fn scan_once(
                 if let Err(e) = adapter.start_scan(ScanFilter::default()).await {
                     return failed(e);
                 }
+                log::info!("scanning");
                 let _ = events.send(TransportEvent::ScanningStarted);
             }
             CentralState::PoweredOff => {
+                log::info!("Bluetooth is off");
                 let stopped = TransportEvent::ScanningStopped(StopReason::BluetoothOff);
                 let _ = events.send(stopped);
             }
@@ -117,16 +174,48 @@ async fn scan_once(
             }
         }
         state = loop {
-            match stream.next().await {
+            let now = Instant::now();
+            if heard.clear_due(radio.max_devices, now) {
+                clear(radio, &adapter, &mut heard).await;
+            }
+            let event = tokio::select! {
+                event = stream.next() => event,
+                () = sleep_until(heard.clear_at) => continue,
+            };
+            match event {
                 None => return (StopReason::AdapterError, "the event stream ended".into()),
                 Some(CentralEvent::StateUpdate(new)) => break new,
+                Some(CentralEvent::DeviceDiscovered(_)) => heard.devices += 1,
                 Some(CentralEvent::ServicesAdvertisement { id, services }) => {
+                    heard.advertisements += 1;
                     hear(radio, &adapter, events, id, &services).await;
                 }
                 Some(_) => {}
             }
         };
     }
+}
+
+/// Frees what is kept for every device heard. Phones are found again at their
+/// next advertisement.
+async fn clear(radio: &Radio, adapter: &Adapter, heard: &mut Heard) {
+    // Clearing disconnects, so never during a status write.
+    let Ok(_no_write) = radio.connection.try_lock() else {
+        // Also when the list is full: it can be a little over for a moment.
+        heard.devices = 0;
+        heard.clear_at = Instant::now() + CLEAR_LATER;
+        return;
+    };
+    match adapter.clear_peripherals().await {
+        Ok(()) => log::info!(
+            "cleared the device list: {} devices, {} service advertisements since the last time",
+            heard.devices,
+            heard.advertisements
+        ),
+        Err(error) => log::warn!("could not clear the device list: {error}"),
+    }
+    locked(&radio.peripherals).clear();
+    *heard = Heard::new(Instant::now());
 }
 
 /// The identity frames in one advertisement, if it has a usable signal strength.
@@ -194,11 +283,8 @@ impl Transport for BleTransport {
         // Also after a failure, so the phone is not left connected.
         match timeout(DISCONNECT_TIMEOUT, peripheral.disconnect()).await {
             Ok(Ok(())) => {}
-            Ok(Err(e)) => eprintln!("could not disconnect: {e}"),
-            Err(_) => eprintln!("could not disconnect: timed out"),
-        }
-        if let Err(error) = &result {
-            eprintln!("{error}");
+            Ok(Err(e)) => log::warn!("could not disconnect: {e}"),
+            Err(_) => log::warn!("could not disconnect: timed out"),
         }
         result
     }
@@ -241,6 +327,16 @@ mod tests {
         assert!(frames(&services, None).is_empty());
         assert!(frames(&services, Some(RSSI_UNAVAILABLE)).is_empty());
         assert!(frames(&[STATUS_SERVICE_UUID], Some(-60)).is_empty());
+    }
+
+    #[test]
+    fn the_device_list_is_cleared_when_full_or_old() {
+        let now = Instant::now();
+        let mut heard = Heard::new(now);
+        assert!(!heard.clear_due(100, now));
+        assert!(heard.clear_due(100, now + CLEAR_EVERY));
+        heard.devices = 100;
+        assert!(heard.clear_due(100, now));
     }
 
     #[test]

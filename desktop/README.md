@@ -29,6 +29,15 @@ On macOS the terminal needs Bluetooth permission (System Settings > Privacy &
 Security > Bluetooth). The database is `master.db` in the app data folder
 (`~/Library/Application Support/dev.proximity.master/` on macOS).
 
+The log is `logs/app.log` in the same folder, at most 1 MB, in UTC. It shows
+each status write and its result, and never the ID of an unregistered phone.
+
+The Bluetooth library keeps every device it hears, so its list is cleared every
+hour, or sooner at the number set as **Nearby devices kept in memory** on
+Settings (500 by default, applied after a restart). It counts devices of any
+kind, not users, and phones are found again at once. To check this in
+a development build, run `PROXIMITY_CLEAR_SECONDS=30 npm run tauri dev`.
+
 ### With the simulator
 
 1. On **Users**, add a name. A QR code appears for 2 minutes.

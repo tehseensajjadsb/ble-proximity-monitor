@@ -60,6 +60,7 @@ export interface Settings {
   enterSeconds: number;
   leaveRssi: number;
   leaveSeconds: number;
+  deviceLimit: number;
 }
 export interface SimPhone {
   handle: string;

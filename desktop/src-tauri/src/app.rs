@@ -2,10 +2,12 @@
 //! transport. Development builds started with `--simulator` use simulated
 //! phones instead of Bluetooth.
 
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use tauri::{AppHandle, Emitter as _, Manager as _, RunEvent};
+use tauri_plugin_log::{RotationStrategy, Target, TargetKind};
 
 use crate::branding::branding;
 use crate::commands::handlers;
@@ -47,12 +49,15 @@ pub fn run() {
         }))
         .on_window_event(shell::on_window_event)
         .setup(|app| {
+            log_to_file(app.handle());
             if let Some(window) = app.get_webview_window("main") {
                 window.set_title(&branding().app_name)?;
             }
             shell::set_up(app.handle());
             if let Err(error) = start(app.handle()) {
+                // Printed too, as the log may be what could not be opened.
                 eprintln!("could not start: {error}");
+                log::error!("could not start: {error}");
                 app.manage(StartupError(error.to_string()));
             }
             Ok(())
@@ -88,6 +93,7 @@ pub fn run() {
     app.run(|app, event| match event {
         // Every way of quitting ends here.
         RunEvent::Exit => {
+            log::info!("quitting");
             if let Some(state) = app.try_state::<AppState>() {
                 state.lock().shutdown(chrono::Utc::now());
             }
@@ -99,19 +105,59 @@ pub fn run() {
     });
 }
 
-fn start(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
-    let simulate = cfg!(debug_assertions) && std::env::args().any(|a| a == "--simulator");
-    let mut folder = app.path().app_data_dir()?;
-    // Simulated users and history never mix with real ones.
-    if simulate {
-        folder.push("simulator");
+fn simulate() -> bool {
+    cfg!(debug_assertions) && std::env::args().any(|a| a == "--simulator")
+}
+
+/// Simulated users and history never mix with real ones.
+fn data_folder(app: &AppHandle) -> tauri::Result<PathBuf> {
+    let folder = app.path().app_data_dir()?;
+    Ok(if simulate() {
+        folder.join("simulator")
+    } else {
+        folder
+    })
+}
+
+/// Logs to the terminal and to a file of at most 1 MB in the data folder. Only
+/// this app's own lines: the libraries' could describe devices nearby.
+fn log_to_file(app: &AppHandle) {
+    let plugin = |targets: Vec<Target>| {
+        tauri_plugin_log::Builder::new()
+            .targets(targets)
+            .level(log::LevelFilter::Debug)
+            .filter(|line| line.target().starts_with("proximity_master"))
+            .max_file_size(1_000_000)
+            .rotation_strategy(RotationStrategy::KeepOne)
+            .build()
+    };
+    let file = data_folder(app).map(|folder| {
+        Target::new(TargetKind::Folder {
+            path: folder.join("logs"),
+            file_name: Some("app".into()),
+        })
+    });
+    let terminal = || Target::new(TargetKind::Stdout);
+    let added = file.and_then(|file| app.plugin(plugin(vec![terminal(), file])));
+    if let Err(error) = added {
+        eprintln!("no log file: {error}");
+        if let Err(error) = app.plugin(plugin(vec![terminal()])) {
+            eprintln!("no log: {error}");
+        }
     }
+}
+
+fn start(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
+    let folder = data_folder(app)?;
     std::fs::create_dir_all(&folder)?;
     let store = Store::open(&folder.join(DATABASE_FILE))?;
-    let shared = Arc::new(Mutex::new(Runtime::new(Engine::new(store, SystemClock)?)));
+    let engine = Engine::new(store, SystemClock)?;
+    // Checked to be in range when loaded.
+    let device_limit = engine.settings().device_limit as usize;
+    let shared = Arc::new(Mutex::new(Runtime::new(engine)));
 
     #[cfg(debug_assertions)]
-    if simulate {
+    if simulate() {
         use crate::transport::sim::SimTransport;
 
         let mut sim = SimTransport::default();
@@ -134,7 +180,7 @@ fn start(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
         return Ok(());
     }
 
-    let (mut ble, radio) = BleTransport::new();
+    let (mut ble, radio) = BleTransport::new(device_limit);
     let events = ble.events().ok_or("Bluetooth has no events")?;
     app.manage(AppState {
         shared: shared.clone(),
@@ -193,13 +239,21 @@ fn perform<T>(
             } => {
                 let (shared, transport) = (shared.clone(), transport.clone());
                 tauri::async_runtime::spawn(async move {
-                    let ok = transport.send_status(&handle, status).await.is_ok();
+                    let what = format!("{status:?} to {device_id}, attempt {attempt}");
+                    log::info!("sending {what}");
+                    let sent = transport.send_status(&handle, status).await;
+                    match &sent {
+                        Ok(()) => log::info!("sent {what}"),
+                        Err(error) => log::warn!("{what}: {error}"),
+                    }
+                    let ok = sent.is_ok();
                     lock(&shared)
                         .engine
                         .status_sent(&device_id, &instance_id, status, attempt, ok);
                 });
             }
-            Action::Registered { user_id, .. } => {
+            Action::Registered { user_id, device_id } => {
+                log::info!("registered {device_id}");
                 let _ = app.emit("registered", user_id);
             }
             Action::RegistrationExpired { device_id, .. } => {

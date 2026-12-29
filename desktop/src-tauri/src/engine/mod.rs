@@ -37,6 +37,8 @@ const REPEAT: TimeDelta = TimeDelta::milliseconds(100);
 /// a sleep or a clock change.
 const STALE: TimeDelta = TimeDelta::seconds(10);
 
+const UNKNOWN_LOG_EVERY: TimeDelta = TimeDelta::minutes(1);
+
 const LAST_ALIVE: &str = "last_alive_at";
 
 #[derive(Debug, thiserror::Error)]
@@ -121,6 +123,8 @@ pub struct Engine<C: Clock> {
     settings: Settings,
     devices: HashMap<String, DeviceMemory>,
     deliveries: Deliveries,
+    /// When an unknown ID was last mentioned in the log.
+    unknown_logged: Option<DateTime<Utc>>,
     registration: Option<Registration>,
     scanning: bool,
     /// When scanning stopped, if that could not be saved yet.
@@ -161,6 +165,7 @@ impl<C: Clock> Engine<C> {
             settings,
             devices: HashMap::new(),
             deliveries: Deliveries::default(),
+            unknown_logged: None,
             registration: None,
             scanning: false,
             pending_stop: None,
@@ -281,7 +286,15 @@ impl<C: Clock> Engine<C> {
         let instance_id = to_hex(&sighting.frame.instance_id);
         let Some(mut device) = self.store.device(&device_id)? else {
             // Never stored: only registered phones are recorded.
-            log::debug!("ignoring a frame with an unknown device ID");
+            // Never the ID, and not four times a second.
+            let now = self.clock.now();
+            if self
+                .unknown_logged
+                .is_none_or(|at| (now - at).abs() >= UNKNOWN_LOG_EVERY)
+            {
+                log::debug!("ignoring a frame with an unknown device ID");
+                self.unknown_logged = Some(now);
+            }
             return Ok(std::mem::take(&mut self.actions));
         };
 

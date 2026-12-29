@@ -112,8 +112,12 @@ impl<C: Clock> Runtime<C> {
         match result {
             Ok(actions) => actions,
             Err(error) => {
-                eprintln!("engine error: {error}");
-                self.error = Some((now, error.to_string()));
+                let message = error.to_string();
+                // A failure that repeats every second is written down once.
+                if self.error(now) != Some(message.as_str()) {
+                    log::error!("engine error: {message}");
+                }
+                self.error = Some((now, message));
                 Vec::new()
             }
         }

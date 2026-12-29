@@ -77,6 +77,7 @@ pub struct SettingsView {
     pub enter_seconds: i64,
     pub leave_rssi: i64,
     pub leave_seconds: i64,
+    pub device_limit: i64,
 }
 
 impl From<Settings> for SettingsView {
@@ -86,6 +87,7 @@ impl From<Settings> for SettingsView {
             enter_seconds: s.enter_seconds,
             leave_rssi: s.leave_rssi,
             leave_seconds: s.leave_seconds,
+            device_limit: s.device_limit,
         }
     }
 }
@@ -97,6 +99,7 @@ impl From<SettingsView> for Settings {
             enter_seconds: s.enter_seconds,
             leave_rssi: s.leave_rssi,
             leave_seconds: s.leave_seconds,
+            device_limit: s.device_limit,
         }
     }
 }
