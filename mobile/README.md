@@ -109,6 +109,15 @@ sleeping apps" button has not been tapped on the phone.
 Postponed by the project owner on 2026-12-30: every check listed above, the
 two-phone test and the duplicate ID checks (item 11).
 
+Also postponed, on compatibility. The app has run only on the S24 and an
+Android 17 emulator:
+
+- Android 8 to 16, starting with 8 and 11 on the emulator (screens, permissions,
+  restart).
+- A phone from another maker, left locked for an hour, checking the desktop
+  history for false departures. Some makers are reported to stop background apps
+  aggressively.
+
 ## First test with the real desktop app
 
 2026-12-30, Galaxy S24, version 0.0.10-m4, from the phone's log and the
