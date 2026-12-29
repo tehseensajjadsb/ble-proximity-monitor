@@ -67,19 +67,6 @@ a button that goes to where it can be put right. Google Play restricts which
 apps may ask for the exemption this way, which matters only if this app is ever
 published there.
 
-The results above are from version 0.0.1-m0 (commit `3adc04c`). A second run of
-it (run A2) logged all four statuses, including `conflict`, with `locked=true`.
-
-On version 0.0.3-m0 (commit `310d630`), a 1-minute run on the S24 (run A3):
-longest gap 7.9 s, and four status writes were logged, all with the screen on.
-A 3-hour run of this version was stopped after about 8.5 minutes, when the
-advertising code changed, so it shows nothing about a long run.
-
-On version 0.0.4-m0 (commit `4673674`, run A4), all four statuses were written
-and logged with the phone locked. The owner has since shortened the long run to
-1 hour; its result is not yet recorded here, and spec section 11 still says 3
-hours. A run without failures does not exercise the wake lock or the retry code.
-
 ## What has been checked without hardware
 
 On 2026-12-29 and 30, on an Android 17 emulator with a virtual BLE central (Bumble):
@@ -144,6 +131,21 @@ scanner logs:
 - A `conflict` write sent right after another failed on the Mac with
   `Device not found` and never reached the phone's log.
 - The `room` distance was not marked.
+
+### Later runs
+
+Run A above was made with version 0.0.1-m0 (commit `3adc04c`). A second run of
+it (run A2) logged all four statuses, including `conflict`, with `locked=true`.
+
+On version 0.0.3-m0 (commit `310d630`), a 1-minute run on the S24 (run A3):
+longest gap 7.9 s, and four status writes were logged, all with the screen on.
+A 3-hour run of this version was stopped after about 8.5 minutes, when the
+advertising code changed, so it shows nothing about a long run.
+
+On version 0.0.4-m0 (commit `4673674`, run A4), all four statuses were written
+and logged with the phone locked. The owner has since shortened the long run to
+1 hour; its result is not yet recorded here, and spec section 11 still says 3
+hours. A run without failures does not exercise the wake lock or the retry code.
 
 ## Registering
 
