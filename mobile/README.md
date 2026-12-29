@@ -1,8 +1,8 @@
 # Phone app
 
-Milestone 1 (`protocol` and `state`, with unit tests) is done. The app itself
-is still the milestone 0 test build, which sends a fixed test ID: there is no QR
-scanning or registration yet.
+Milestones 1 (`protocol` and `state`) and 2 (scan and status screens) are done.
+Registration is not: a scanned code is read and shown but not saved, and the
+app still broadcasts a fixed test ID.
 
 **Milestone 0 status: not passed.** On 2026-12-30 the project owner dropped the
 long locked-phone test and moved on. Only short runs have been made on a Galaxy
@@ -38,7 +38,9 @@ cd mobile
 ```
 
 The first build needs the internet. The app itself never does, and has no
-internet permission.
+internet permission. The barcode library (ML Kit) asks for network access and
+includes Google's usage reporting; the manifest removes both, and the unit test
+task fails if either comes back.
 
 The APK is signed with this computer's debug key (`~/.android/debug.keystore`).
 A build from another computer will not install over it.
@@ -54,8 +56,9 @@ After changing a dependency, update the lock file:
 | `WAKE_LOCK` | At install | Keep retry and timeout timers running while starting or retrying. Approved by the project owner. |
 | Notifications, Android 13+ | When you tap Start | Show that it is broadcasting. Optional. |
 
-The app never scans and asks for no location permission. `CAMERA`, boot restart
-and the battery exemption prompt belong to later milestones and are not declared.
+The camera is asked for on the scan screen, to read the QR code. The app never
+scans for Bluetooth devices and asks for no location permission. Boot restart and
+the battery exemption prompt belong to later milestones and are not declared.
 
 The results above are from version 0.0.1-m0 (commit `3adc04c`). A second run of
 it (run A2) logged all four statuses, including `conflict`, with `locked=true`.
@@ -134,7 +137,7 @@ broadcasting. That is correct.
 ### Send back
 
 - `run-a.log` and `run-b.log` from the Mac
-- The phone's log, either from the **Share log** button or:
+- The phone's log:
 
   ```sh
   adb exec-out run-as dev.proximity.phone cat no_backup/events.log > phone-events.log
