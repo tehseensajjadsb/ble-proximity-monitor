@@ -76,7 +76,9 @@ Samsung power management, so none of this counts towards milestone 0.
    little between One UI versions.
    - Settings > Apps > Beacon > Battery > **Unrestricted**
    - Settings > Battery > Background usage limits > **Never sleeping apps**, add
-     Beacon
+     Beacon. If it is not offered there, check that it is Unrestricted and carry
+     on. To confirm, `adb shell dumpsys deviceidle whitelist` should list
+     `dev.proximity.phone`.
 3. Open Beacon, tap **Start** and allow both prompts.
 
    Expected: "Waiting for confirmation" and "Broadcasting is on", and a
