@@ -24,9 +24,13 @@ names appear only in `branding.json` is already in place.
 
 ### Decisions
 
-- The same frame with the same RSSI within 100 ms counts once. On macOS most
+- The same frame within 100 ms counts once, whatever its RSSI. On macOS most
   advertisements are reported twice, which would otherwise let two readings
   pass for three or more.
+- A sighting more than 10 s old is ignored: it waited in a queue, for example
+  through a sleep.
+- `cargo test --release` does not compile, because the simulator exists only in
+  debug builds. Use `cargo test`.
 - `last_alive_at` is saved with every `enter` and `leave` as well as every
   10 s, so a crash just after an entry cannot end the visit before it began.
 - A visit ends at the next matching event in the order written, not by time.

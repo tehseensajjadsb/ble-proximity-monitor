@@ -1,8 +1,9 @@
 //! Registration, presence, conflicts and the blacklist (spec sections 7 to
 //! 10). No Bluetooth and no UI code. Time comes from the injected [`Clock`].
 //!
-//! Every change is written to the database first and to memory only after it
-//! was saved, so a failed write leaves the two agreeing.
+//! Presence and registration change in memory only after the database has
+//! saved them, so a failed write leaves the two agreeing. Actions are queued,
+//! so an error later in the same call does not lose them.
 
 pub mod clock;
 pub mod delivery;
@@ -30,6 +31,8 @@ const SEEN_AGAIN_AFTER: TimeDelta = TimeDelta::minutes(10);
 /// macOS reports one advertisement twice, a few milliseconds apart. The phone
 /// sends one every 250 ms, so anything this close is a repeat.
 const REPEAT: TimeDelta = TimeDelta::milliseconds(100);
+/// A sighting this old waited in a queue, for example through a sleep.
+const STALE: TimeDelta = TimeDelta::seconds(10);
 
 const LAST_ALIVE: &str = "last_alive_at";
 
@@ -62,6 +65,7 @@ pub enum Action {
         instance_id: String,
         handle: Handle,
         status: Status,
+        attempt: u64,
     },
     Registered {
         user_id: String,
@@ -103,7 +107,7 @@ struct DeviceMemory {
     presence: Presence,
     last_heard: Option<DateTime<Utc>>,
     last_seen_saved: Option<DateTime<Utc>>,
-    last_reading: Option<(DateTime<Utc>, String, i16)>,
+    last_reading: Option<(DateTime<Utc>, String)>,
 }
 
 pub struct Engine<C: Clock> {
@@ -116,6 +120,8 @@ pub struct Engine<C: Clock> {
     scanning: bool,
     last_tick: DateTime<Utc>,
     alive_saved: DateTime<Utc>,
+    /// Actions not yet handed to the caller.
+    actions: Vec<Action>,
 }
 
 impl<C: Clock> Engine<C> {
@@ -152,6 +158,7 @@ impl<C: Clock> Engine<C> {
             scanning: false,
             last_tick: now,
             alive_saved: now,
+            actions: Vec::new(),
         })
     }
 
@@ -206,60 +213,63 @@ impl<C: Clock> Engine<C> {
         self.check_sleep()?;
         let now = self.clock.now();
         self.last_tick = now;
-        let mut actions = Vec::new();
-        self.expire_registration(&mut actions)?;
+        self.expire_registration()?;
         if !self.scanning {
-            return Ok(actions);
+            return Ok(std::mem::take(&mut self.actions));
         }
         if now - self.alive_saved >= SAVE_EVERY {
             self.save_alive(now)?;
         }
         let ids: Vec<String> = self.devices.keys().cloned().collect();
         for id in ids {
-            let Some(memory) = self.devices.get_mut(&id) else {
+            let Some(memory) = self.devices.get(&id) else {
                 continue;
             };
-            if let Some(change) = memory.presence.evaluate(now, &self.settings) {
-                self.record(&id, change)?;
+            let mut next = memory.presence.clone();
+            if let Some(change) = next.evaluate(now, &self.settings) {
+                // If this fails, the next tick tries again.
+                self.record(&id, &[change])?;
+            }
+            if let Some(memory) = self.devices.get_mut(&id) {
+                memory.presence = next;
             }
         }
-        Ok(actions)
+        Ok(std::mem::take(&mut self.actions))
     }
 
     pub fn sighting(&mut self, sighting: &Sighting) -> Result<Vec<Action>> {
         self.check_sleep()?;
-        let mut actions = Vec::new();
-        self.expire_registration(&mut actions)?;
-        if !self.scanning {
-            return Ok(actions);
+        self.expire_registration()?;
+        if !self.scanning || self.clock.now() - sighting.at > STALE {
+            return Ok(std::mem::take(&mut self.actions));
         }
         let device_id = to_hex(&sighting.frame.device_id);
         let instance_id = to_hex(&sighting.frame.instance_id);
         let Some(mut device) = self.store.device(&device_id)? else {
             // Never stored: only registered phones are recorded.
             log::debug!("ignoring a frame with an unknown device ID");
-            return Ok(actions);
+            return Ok(std::mem::take(&mut self.actions));
         };
 
         let at = sighting.at;
         let memory = self.devices.entry(device_id.clone()).or_default();
+        // The RSSI may differ between the two reports of one advertisement.
         let repeat = memory
             .last_reading
             .as_ref()
-            .is_some_and(|(t, i, r)| at - *t < REPEAT && *i == instance_id && *r == sighting.rssi);
+            .is_some_and(|(t, i)| (at - *t).abs() < REPEAT && *i == instance_id);
         if repeat {
-            return Ok(actions);
+            return Ok(std::mem::take(&mut self.actions));
         }
-        memory.last_reading = Some((at, instance_id.clone(), sighting.rssi));
+        memory.last_reading = Some((at, instance_id.clone()));
         let silent_for = memory
             .last_heard
             .or(device.last_seen_at)
             .map(|last| at - last);
-        memory.last_heard = Some(at);
 
         match device.status {
             DeviceStatus::Pending => {
-                self.complete_registration(&device, &instance_id, &mut actions)?;
+                self.complete_registration(&device, &instance_id)?;
                 device.status = DeviceStatus::Active;
                 device.instance_id = Some(instance_id.clone());
             }
@@ -290,14 +300,27 @@ impl<C: Clock> Engine<C> {
             }
         }
 
+        self.devices
+            .entry(device_id.clone())
+            .or_default()
+            .last_heard = Some(at);
         self.save_last_seen(&device_id, at)?;
         let settings = self.settings;
         let memory = self.devices.entry(device_id.clone()).or_default();
         // Only an active phone is ever logged. The others keep their readings,
         // for the live view.
         if device.status == DeviceStatus::Active {
-            for change in memory.presence.sighting(at, sighting.rssi, &settings) {
-                self.record(&device_id, change)?;
+            let mut next = memory.presence.clone();
+            let changes = next.sighting(at, sighting.rssi, &settings);
+            if let Err(error) = self.record(&device_id, &changes) {
+                // Keep the reading, but not the change that was not saved.
+                if let Some(memory) = self.devices.get_mut(&device_id) {
+                    memory.presence.observe(at, sighting.rssi);
+                }
+                return Err(error);
+            }
+            if let Some(memory) = self.devices.get_mut(&device_id) {
+                memory.presence = next;
             }
         } else {
             memory.presence.observe(at, sighting.rssi);
@@ -309,22 +332,30 @@ impl<C: Clock> Engine<C> {
             DeviceStatus::Blacklisted | DeviceStatus::Pending => Status::Replaced,
         };
         let target = (device_id.clone(), instance_id.clone());
-        if self.deliveries.heard(&target, wanted, self.clock.now()) {
-            actions.push(Action::SendStatus {
+        if let Some(attempt) = self.deliveries.heard(&target, wanted, self.clock.now()) {
+            self.actions.push(Action::SendStatus {
                 device_id,
                 instance_id,
                 handle: sighting.handle.clone(),
                 status: wanted,
+                attempt,
             });
         }
-        Ok(actions)
+        Ok(std::mem::take(&mut self.actions))
     }
 
     /// The result of a [`Action::SendStatus`]. Never affects logging.
-    pub fn status_sent(&mut self, device_id: &str, instance_id: &str, status: Status, ok: bool) {
+    pub fn status_sent(
+        &mut self,
+        device_id: &str,
+        instance_id: &str,
+        status: Status,
+        attempt: u64,
+        ok: bool,
+    ) {
         let target = (device_id.to_string(), instance_id.to_string());
         self.deliveries
-            .finished(&target, status, ok, self.clock.now());
+            .finished(&target, status, attempt, ok, self.clock.now());
     }
 
     pub fn add_user(&mut self, name: &str) -> Result<String> {
@@ -340,7 +371,7 @@ impl<C: Clock> Engine<C> {
 
     /// Starts registering or re-registering a user's phone.
     pub fn start_registration(&mut self, user_id: &str) -> Result<Registration> {
-        self.expire_registration(&mut Vec::new())?;
+        self.expire_registration()?;
         if self.registration.is_some() {
             return Err(EngineError::RegistrationInProgress);
         }
@@ -483,28 +514,29 @@ impl<C: Clock> Engine<C> {
         }
     }
 
-    fn record(&mut self, device_id: &str, change: Change) -> Result<()> {
+    /// Saves presence changes together, or none of them.
+    fn record(&mut self, device_id: &str, changes: &[Change]) -> Result<()> {
+        if changes.is_empty() {
+            return Ok(());
+        }
         let now = self.clock.now();
-        let (kind, at, rssi) = match change {
-            Change::Enter { at, rssi } => (EventType::Enter, at, rssi),
-            Change::Leave { at, rssi } => (EventType::Leave, at, rssi),
-        };
         // Saving "alive" with the event means a crash or sleep right after an
         // entry cannot end the visit before it began.
         self.store.transaction(|w| {
-            w.add_event(kind, Some(device_id), Some(rssi), at)?;
+            for change in changes {
+                let (kind, at, rssi) = match *change {
+                    Change::Enter { at, rssi } => (EventType::Enter, at, rssi),
+                    Change::Leave { at, rssi } => (EventType::Leave, at, rssi),
+                };
+                w.add_event(kind, Some(device_id), Some(rssi), at)?;
+            }
             w.set_app_state(LAST_ALIVE, &format_time(now))
         })?;
         self.alive_saved = now;
         Ok(())
     }
 
-    fn complete_registration(
-        &mut self,
-        device: &Device,
-        instance_id: &str,
-        actions: &mut Vec<Action>,
-    ) -> Result<()> {
+    fn complete_registration(&mut self, device: &Device, instance_id: &str) -> Result<()> {
         let now = self.clock.now();
         let previous = self.store.live_device(&device.user_id)?;
         self.store.transaction(|w| {
@@ -520,20 +552,20 @@ impl<C: Clock> Engine<C> {
             self.forget_presence(&old.id);
         }
         self.registration = None;
-        actions.push(Action::Registered {
+        self.actions.push(Action::Registered {
             user_id: device.user_id.clone(),
             device_id: device.id.clone(),
         });
         Ok(())
     }
 
-    fn expire_registration(&mut self, actions: &mut Vec<Action>) -> Result<()> {
+    fn expire_registration(&mut self) -> Result<()> {
         let now = self.clock.now();
         if let Some(registration) = &self.registration
             && now >= registration.expires_at
         {
             self.store.writer().delete_pending_devices()?;
-            actions.push(Action::RegistrationExpired {
+            self.actions.push(Action::RegistrationExpired {
                 user_id: registration.user_id.clone(),
             });
             self.registration = None;

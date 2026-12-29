@@ -30,7 +30,8 @@ enum State {
     },
 }
 
-#[derive(Debug)]
+/// Cloned by the engine, so that a change is only kept once it is saved.
+#[derive(Debug, Clone)]
 pub struct Presence {
     readings: VecDeque<(DateTime<Utc>, i16)>,
     state: State,

@@ -75,10 +75,12 @@ impl World {
                 instance_id,
                 handle,
                 status,
+                attempt,
             } = action
             {
                 let ok = self.sim.send_status(handle, *status).await.is_ok();
-                self.engine.status_sent(device_id, instance_id, *status, ok);
+                self.engine
+                    .status_sent(device_id, instance_id, *status, *attempt, ok);
             }
         }
         self.actions.extend(actions);
@@ -592,6 +594,119 @@ async fn a_repeated_advertisement_counts_once() {
     w.silence(&phone, true);
     w.run(3).await;
     assert_eq!(w.count(&device, "enter"), 0, "two readings, not four");
+}
+
+impl World {
+    fn sql(&self, sql: &str) {
+        self.engine.store().connection().execute_batch(sql).unwrap();
+    }
+
+    /// One advertisement from every phone, without moving time on.
+    fn heard_now(&mut self) -> Vec<proximity_master::transport::Sighting> {
+        self.sim.advertise(self.clock.now());
+        std::iter::from_fn(|| self.events.try_recv().ok())
+            .filter_map(|event| match event {
+                TransportEvent::Sighting(s) => Some(s),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// Like `run`, but lets the engine fail.
+    fn run_failing(&mut self, seconds: u32) -> usize {
+        let mut errors = 0;
+        for _ in 0..seconds {
+            self.clock.advance(TimeDelta::seconds(1));
+            for sighting in self.heard_now() {
+                errors += usize::from(self.engine.sighting(&sighting).is_err());
+            }
+            errors += usize::from(self.engine.tick().is_err());
+        }
+        errors
+    }
+
+    fn block_events(&self, kind: &str) {
+        self.sql(&format!(
+            "CREATE TRIGGER fail BEFORE INSERT ON events WHEN NEW.type = '{kind}'
+             BEGIN SELECT RAISE(ABORT, 'injected'); END;"
+        ));
+    }
+}
+
+#[tokio::test]
+async fn an_entry_or_leave_that_is_not_saved_is_tried_again() {
+    let mut w = World::new();
+    let (user, phone, _) = w.register("Ana").await;
+    w.block_events("enter");
+    assert!(w.run_failing(20) > 0);
+    assert_eq!(w.state(&user), UserState::Away, "nothing was saved");
+    w.sql("DROP TRIGGER fail");
+    w.run(2).await;
+    assert_eq!(w.state(&user), UserState::Present);
+    assert_eq!(w.visits(&user).len(), 1);
+
+    let last_heard = w.t();
+    w.silence(&phone, true);
+    w.block_events("leave");
+    assert!(w.run_failing(70) > 0);
+    assert_eq!(w.state(&user), UserState::Present, "nothing was saved");
+    w.sql("DROP TRIGGER fail");
+    w.run(1).await;
+    assert_eq!(w.state(&user), UserState::Away);
+    assert_eq!(w.visits(&user)[0].1, Some(last_heard));
+}
+
+#[tokio::test]
+async fn an_error_after_a_registration_does_not_lose_the_news_of_it() {
+    let mut w = World::new();
+    let user = w.engine.add_user("Ana").unwrap();
+    w.scan_qr(&user);
+    // Fails the save that follows the registration, not the registration.
+    w.sql(
+        "CREATE TRIGGER fail BEFORE UPDATE OF last_seen_at ON devices
+         WHEN OLD.status = 'active' BEGIN SELECT RAISE(ABORT, 'injected'); END;",
+    );
+    w.clock.advance(TimeDelta::seconds(1));
+    let sighting = w.heard_now().remove(0);
+    assert!(w.engine.sighting(&sighting).is_err());
+    w.sql("DROP TRIGGER fail");
+    let actions = w.engine.tick().unwrap();
+    assert!(matches!(actions[..], [Action::Registered { .. }]));
+}
+
+#[tokio::test]
+async fn two_reports_of_one_advertisement_count_once_even_if_rssi_differs() {
+    let mut w = World::new();
+    let (_, phone, device) = w.register("Ana").await;
+    w.silence(&phone, true);
+    w.run(10).await;
+    w.silence(&phone, false);
+    for _ in 0..2 {
+        w.clock.advance(TimeDelta::seconds(2));
+        for rssi in [-52, -53] {
+            w.signal(&phone, rssi);
+            for sighting in w.heard_now() {
+                w.engine.sighting(&sighting).unwrap();
+            }
+        }
+        w.engine.tick().unwrap();
+    }
+    w.silence(&phone, true);
+    w.run(3).await;
+    assert_eq!(w.count(&device, "enter"), 0);
+}
+
+#[tokio::test]
+async fn sightings_queued_through_a_sleep_are_ignored() {
+    let mut w = World::new();
+    let (user, _, _) = w.register("Ana").await;
+    w.run(20).await;
+    let queued = w.heard_now().remove(0);
+    w.clock.advance(TimeDelta::hours(1));
+    w.engine.sighting(&queued).unwrap();
+    let row = &w.engine.live().unwrap()[0];
+    assert_eq!(row.user_id, user);
+    assert_eq!(row.rssi, None, "the old reading is not used");
 }
 
 #[test]
