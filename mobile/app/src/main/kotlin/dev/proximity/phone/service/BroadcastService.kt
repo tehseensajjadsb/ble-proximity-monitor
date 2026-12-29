@@ -20,6 +20,7 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.os.PowerManager
+import android.os.SystemClock
 import dev.proximity.phone.protocol.IdentityFrame
 import dev.proximity.phone.protocol.MasterStatus
 import dev.proximity.phone.protocol.StatusWrite
@@ -36,6 +37,11 @@ import dev.proximity.phone.ui.statusTitle
 class BroadcastService : Service(), StatusGattServer.Listener {
     private val handler = Handler(Looper.getMainLooper())
     private val retries = RetrySchedule()
+    private val awakeBudget = AwakeBudget(SystemClock::elapsedRealtime)
+    private val wakeLock by lazy {
+        powerManager.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, WAKE_LOCK_TAG)
+            .apply { setReferenceCounted(false) }
+    }
     private val advertiser = Advertiser(handler, ::onAdvertisingStarted, ::onAdvertisingFailed)
     private var gattServer: StatusGattServer? = null
     private var gattReady = false
@@ -236,6 +242,7 @@ class BroadcastService : Service(), StatusGattServer.Listener {
             return
         }
         setState(BroadcastState.STARTING)
+        stayAwake(SERVICE_ADDED_TIMEOUT_MILLIS)
         val server = StatusGattServer(this, handler, this)
         gattServer = server
         handler.postDelayed(serviceAddedTimeout, SERVICE_ADDED_TIMEOUT_MILLIS)
@@ -251,6 +258,7 @@ class BroadcastService : Service(), StatusGattServer.Listener {
         gattServer = null
         gattReady = false
         retries.reset()
+        allowSleep()
     }
 
     private fun gattFailed(reason: String) {
@@ -280,6 +288,7 @@ class BroadcastService : Service(), StatusGattServer.Listener {
             return
         }
         val frame = IdentityFrame.encode(FeasibilityIdentity.DEVICE_ID, FeasibilityIdentity.INSTANCE_ID)
+        stayAwake(2 * Handover.START_TIMEOUT_MILLIS)
         try {
             advertiser.start(bleAdvertiser, frame)
         } catch (e: RuntimeException) {
@@ -291,6 +300,7 @@ class BroadcastService : Service(), StatusGattServer.Listener {
 
     private fun onAdvertisingStarted() {
         retries.reset()
+        allowSleep()
         log("advertising started")
         setState(BroadcastState.ON)
     }
@@ -298,6 +308,7 @@ class BroadcastService : Service(), StatusGattServer.Listener {
     private fun onAdvertisingFailed(errorCode: Int) {
         log("advertising failed, code $errorCode")
         if (errorCode == android.bluetooth.le.AdvertiseCallback.ADVERTISE_FAILED_FEATURE_UNSUPPORTED) {
+            allowSleep()
             setState(stateAfterFailure(BroadcastState.UNSUPPORTED))
         } else {
             setState(stateAfterFailure(BroadcastState.RETRYING))
@@ -313,7 +324,18 @@ class BroadcastService : Service(), StatusGattServer.Listener {
         val delay = retries.nextDelayMillis()
         log("retrying in ${delay / 1000} s")
         handler.removeCallbacks(retry)
+        stayAwake(delay)
         handler.postDelayed(retry, delay)
+    }
+
+    private fun stayAwake(waitMillis: Long) {
+        val millis = awakeBudget.grant(waitMillis)
+        if (millis > 0) wakeLock.acquire(millis)
+    }
+
+    private fun allowSleep() {
+        awakeBudget.reset()
+        if (wakeLock.isHeld) wakeLock.release()
     }
 
     override fun onStatusWrite(write: StatusWrite, value: ByteArray): Boolean {
@@ -380,6 +402,7 @@ class BroadcastService : Service(), StatusGattServer.Listener {
         private const val ACTION_START = "dev.proximity.phone.START"
         private const val ACTION_STOP = "dev.proximity.phone.STOP"
         private const val CHANNEL_ID = "broadcast"
+        private const val WAKE_LOCK_TAG = "proximity:broadcast"
         private const val NOTIFICATION_ID = 1
         private const val ALERT_ID = 2
         private const val SERVICE_ADDED_TIMEOUT_MILLIS = 5_000L

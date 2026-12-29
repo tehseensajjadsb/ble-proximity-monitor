@@ -48,6 +48,7 @@ After changing a dependency, update the lock file:
 | Permission | Asked | Why |
 |---|---|---|
 | Nearby devices (`BLUETOOTH_ADVERTISE`, `BLUETOOTH_CONNECT`), Android 12+ | When you tap Start | Broadcast the ID and receive a status |
+| `WAKE_LOCK` | At install | Keep retry and timeout timers running while starting or retrying. Approved by the project owner; not yet listed in spec section 9. |
 | Notifications, Android 13+ | When you tap Start | Show that it is broadcasting. Optional. |
 
 The app never scans and asks for no location permission. `CAMERA`, boot restart
@@ -169,9 +170,8 @@ including this README, still has to be edited by hand.
 
 - Only one short run has been made on a real radio.
 - Android 8 to 16 have not been run at all.
-- Retry timers do not run while the phone's processor sleeps, so a retry that
-  starts with the screen off can take longer than the spec's delay. The app
-  holds no wake lock. The phone log shows `advertising failed` if this matters.
+- After 10 minutes of continuous failures the app stops keeping the processor
+  awake, so later retries can be slower than the spec's delays.
 - While a device stays connected to the phone, it may not be advertising.
   Nothing disconnects it.
 - The app is not told if Android turns a running advertisement off.
