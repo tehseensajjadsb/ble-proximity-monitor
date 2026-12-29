@@ -9,6 +9,7 @@ import android.app.PendingIntent
 import android.app.Service
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothManager
+import android.bluetooth.le.AdvertisingSetCallback
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -307,7 +308,7 @@ class BroadcastService : Service(), StatusGattServer.Listener {
 
     private fun onAdvertisingFailed(errorCode: Int) {
         log("advertising failed, code $errorCode")
-        if (errorCode == android.bluetooth.le.AdvertiseCallback.ADVERTISE_FAILED_FEATURE_UNSUPPORTED) {
+        if (errorCode == AdvertisingSetCallback.ADVERTISE_FAILED_FEATURE_UNSUPPORTED) {
             allowSleep()
             setState(stateAfterFailure(BroadcastState.UNSUPPORTED))
         } else {

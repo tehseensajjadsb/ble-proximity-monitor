@@ -11,7 +11,10 @@ class Handover<H : Any>(
     private val onFailed: (errorCode: Int) -> Unit,
 ) {
     interface Radio<H> {
-        /** Starts one advertisement. [result] gets null on success, otherwise the error code. */
+        /**
+         * Starts one advertisement. [result] gets null once it is on air, otherwise the error
+         * code. It may be called again with [LOST] if the advertisement is later turned off.
+         */
         fun start(result: (H, Int?) -> Unit): H
 
         fun stop(handle: H)
@@ -47,6 +50,7 @@ class Handover<H : Any>(
     }
 
     private fun onResult(handle: H, error: Int?) {
+        if (handle === active && error != null) return lost(handle)
         if (handle !== pending) return // A late answer to an attempt already given up.
         timer.cancel(timeout)
         pending = null
@@ -69,6 +73,13 @@ class Handover<H : Any>(
         }
     }
 
+    private fun lost(handle: H) {
+        radio.stop(handle)
+        active = null
+        // A replacement already on its way will report for itself.
+        if (pending == null) onFailed(LOST)
+    }
+
     private fun dropPending() {
         timer.cancel(timeout)
         pending?.let(radio::stop)
@@ -81,6 +92,9 @@ class Handover<H : Any>(
 
         /** Not an Android code: no answer arrived at all. */
         const val TIMED_OUT = -1
+
+        /** Not an Android code: Android turned a running advertisement off. */
+        const val LOST = -2
         const val START_TIMEOUT_MILLIS = 5_000L
     }
 }

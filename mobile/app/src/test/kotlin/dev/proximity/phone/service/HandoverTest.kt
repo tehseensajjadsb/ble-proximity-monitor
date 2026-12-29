@@ -81,6 +81,26 @@ class HandoverTest {
     }
 
     @Test
+    fun anAdvertisementTurnedOffIsReported() {
+        startOne()
+        answer(0, Handover.LOST)
+        assertEquals(false, handover.isActive)
+        assertEquals(listOf(0), stopped)
+        assertEquals(listOf("started", "failed -2"), outcomes)
+    }
+
+    @Test
+    fun losingTheOldOneDuringARestartWaitsForTheReplacement() {
+        startOne()
+        handover.start()
+        answer(0, Handover.LOST)
+        assertEquals(listOf("started"), outcomes)
+        answer(1)
+        assertEquals(true, handover.isActive)
+        assertEquals(listOf("started", "started"), outcomes)
+    }
+
+    @Test
     fun silenceIsAFailureAndALateAnswerIsIgnored() {
         handover.start()
         timeout!!.run()

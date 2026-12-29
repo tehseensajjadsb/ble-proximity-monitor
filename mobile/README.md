@@ -49,7 +49,7 @@ After changing a dependency, update the lock file:
 | Permission | Asked | Why |
 |---|---|---|
 | Nearby devices (`BLUETOOTH_ADVERTISE`, `BLUETOOTH_CONNECT`), Android 12+ | When you tap Start | Broadcast the ID and receive a status |
-| `WAKE_LOCK` | At install | Keep retry and timeout timers running while starting or retrying. Approved by the project owner; not yet listed in spec section 9. |
+| `WAKE_LOCK` | At install | Keep retry and timeout timers running while starting or retrying. Approved by the project owner. |
 | Notifications, Android 13+ | When you tap Start | Show that it is broadcasting. Optional. |
 
 The app never scans and asks for no location permission. `CAMERA`, boot restart
@@ -162,6 +162,10 @@ including this README, still has to be edited by hand.
 
 - `service/FeasibilityIdentity.kt` supplies the first test vector. It goes away
   when registration exists. `state.json` still gets its own random instance ID.
+- Advertising uses `startAdvertisingSet` in legacy mode, approved by the project
+  owner, so that the app is told if Android turns it off. Section 8's table
+  names the older call's constants; the equivalents are a 250 ms interval for
+  balanced mode, medium TX power, connectable and scannable, no time limit.
 - "Restart advertising if needed" after a disconnect: Android cannot say whether
   an advertisement is still running, so a replacement is always started, and the
   old one stopped once it is on air. This includes disconnects of other BLE
@@ -181,7 +185,6 @@ including this README, still has to be edited by hand.
   awake, so later retries can be slower than the spec's delays.
 - While a device stays connected to the phone, it may not be advertising.
   Nothing disconnects it.
-- The app is not told if Android turns a running advertisement off.
 - The refused-restart notification and a failed state save have not been
   triggered on any device.
 - Restart after a reboot or app update is milestone 4 and is not built. After
