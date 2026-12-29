@@ -92,6 +92,15 @@ impl<C: Clock> Runtime<C> {
         self.keep(result, now)
     }
 
+    /// The app is quitting: records that scanning stopped. If that fails, the
+    /// next start treats it like a crash.
+    pub fn shutdown(&mut self, now: DateTime<Utc>) {
+        self.start_pending = false;
+        self.scan = ScanState::Stopped;
+        let stopped = self.engine.scanning_stopped().map(|()| Vec::new());
+        self.keep(stopped, now);
+    }
+
     fn start_scanning(&mut self) -> Result<()> {
         self.engine.scanning_started()?;
         self.scan = ScanState::Scanning;
@@ -117,19 +126,50 @@ mod tests {
     use crate::engine::clock::FakeClock;
     use crate::store::Store;
 
+    fn world() -> (Runtime<FakeClock>, FakeClock, DateTime<Utc>) {
+        let start = DateTime::from_timestamp(1_800_000_000, 0).unwrap();
+        let clock = FakeClock::new(start);
+        let engine = Engine::new(Store::open_in_memory().unwrap(), clock.clone()).unwrap();
+        (Runtime::new(engine), clock, start)
+    }
+
+    fn sql(runtime: &Runtime<FakeClock>, sql: &str) {
+        runtime
+            .engine
+            .store()
+            .connection()
+            .execute_batch(sql)
+            .unwrap();
+    }
+
+    const FAIL: &str = "CREATE TRIGGER fail BEFORE INSERT ON events
+                        BEGIN SELECT RAISE(ABORT, 'disk full'); END;";
+
+    /// Scan events as (type, seconds after the start), in the order written.
+    fn scan_events(runtime: &Runtime<FakeClock>, start: DateTime<Utc>) -> Vec<(String, i64)> {
+        let mut statement = runtime
+            .engine
+            .store()
+            .connection()
+            .prepare("SELECT type, at FROM events ORDER BY rowid")
+            .unwrap();
+        let rows = statement
+            .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))
+            .unwrap();
+        rows.map(|row| {
+            let (kind, at) = row.unwrap();
+            (
+                kind,
+                (crate::store::parse_time(&at).unwrap() - start).num_seconds(),
+            )
+        })
+        .collect()
+    }
+
     #[test]
     fn a_failed_scan_start_is_shown_and_tried_again() {
-        let start = DateTime::from_timestamp(1_800_000_000, 0).unwrap();
-        let engine = Engine::new(Store::open_in_memory().unwrap(), FakeClock::new(start)).unwrap();
-        let mut runtime = Runtime::new(engine);
-        let sql = |r: &Runtime<FakeClock>, sql: &str| {
-            r.engine.store().connection().execute_batch(sql).unwrap();
-        };
-        sql(
-            &runtime,
-            "CREATE TRIGGER fail BEFORE INSERT ON events
-             BEGIN SELECT RAISE(ABORT, 'disk full'); END;",
-        );
+        let (mut runtime, _, start) = world();
+        sql(&runtime, FAIL);
         runtime.on_event(TransportEvent::ScanningStarted, start);
         assert_eq!(runtime.scan(), ScanState::Stopped);
         assert!(runtime.error(start).unwrap().contains("disk full"));
@@ -138,5 +178,62 @@ mod tests {
         runtime.tick(start);
         assert_eq!(runtime.scan(), ScanState::Scanning);
         assert!(runtime.error(start + ERROR_SHOWN).is_none(), "it clears");
+    }
+
+    #[test]
+    fn a_failed_scan_stop_is_saved_later_with_the_time_it_happened() {
+        let (mut runtime, clock, start) = world();
+        runtime.on_event(TransportEvent::ScanningStarted, start);
+        clock.advance(TimeDelta::seconds(5));
+        sql(&runtime, FAIL);
+        let off = TransportEvent::ScanningStopped(StopReason::BluetoothOff);
+        runtime.on_event(off, clock.now());
+        assert_eq!(runtime.scan(), ScanState::BluetoothOff);
+        assert!(runtime.error(clock.now()).is_some());
+        clock.advance(TimeDelta::seconds(8));
+        runtime.tick(clock.now());
+
+        sql(&runtime, "DROP TRIGGER fail");
+        clock.advance(TimeDelta::seconds(1));
+        runtime.tick(clock.now());
+        runtime.tick(clock.now());
+        assert_eq!(
+            scan_events(&runtime, start),
+            [("scan_started".into(), 0), ("scan_stopped".into(), 5)]
+        );
+    }
+
+    #[test]
+    fn an_unsaved_stop_is_written_before_the_next_start() {
+        let (mut runtime, clock, start) = world();
+        runtime.on_event(TransportEvent::ScanningStarted, start);
+        clock.advance(TimeDelta::seconds(5));
+        sql(&runtime, FAIL);
+        let off = TransportEvent::ScanningStopped(StopReason::AdapterError);
+        runtime.on_event(off, clock.now());
+        sql(&runtime, "DROP TRIGGER fail");
+        clock.advance(TimeDelta::seconds(2));
+        runtime.on_event(TransportEvent::ScanningStarted, clock.now());
+        assert_eq!(
+            scan_events(&runtime, start),
+            [
+                ("scan_started".into(), 0),
+                ("scan_stopped".into(), 5),
+                ("scan_started".into(), 7)
+            ]
+        );
+    }
+
+    #[test]
+    fn quitting_records_that_scanning_stopped_once() {
+        let (mut runtime, clock, start) = world();
+        runtime.on_event(TransportEvent::ScanningStarted, start);
+        clock.advance(TimeDelta::seconds(3));
+        runtime.shutdown(clock.now());
+        runtime.shutdown(clock.now());
+        assert_eq!(
+            scan_events(&runtime, start),
+            [("scan_started".into(), 0), ("scan_stopped".into(), 3)]
+        );
     }
 }

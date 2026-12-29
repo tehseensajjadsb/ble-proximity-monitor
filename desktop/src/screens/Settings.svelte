@@ -19,7 +19,7 @@
 
   $effect(() => {
     void app.version;
-    load(api.live(), (live) => (rows = live.rows.filter((r) => r.state !== 'noPhone')));
+    load('signal', api.live(), (live) => (rows = live.rows.filter((r) => r.state !== 'noPhone')));
   });
 
   async function save(event: SubmitEvent) {

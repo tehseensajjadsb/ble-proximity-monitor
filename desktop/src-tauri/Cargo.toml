@@ -7,7 +7,8 @@ publish = false
 [features]
 default = ["app"]
 # The window and its commands. The command-line scanner turns this off.
-app = ["dep:tauri", "dep:tauri-build", "dep:qrcode", "tokio/time", "tokio/macros"]
+app = ["dep:tauri", "dep:tauri-build", "dep:qrcode", "tokio/time", "tokio/macros", "dep:tauri-plugin-single-instance", "dep:objc2-foundation"]
+tauri-plugin-single-instance = ["dep:tauri-plugin-single-instance"]
 
 [[bin]]
 name = "proximity-master"
@@ -22,7 +23,8 @@ qrcode = { version = "0.15.0", default-features = false, features = ["svg"], opt
 rusqlite = { version = "0.44.0", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1.0.157"
-tauri = { version = "2", optional = true , features = [] }
+tauri = { version = "2", optional = true, features = ["tray-icon"] }
+tauri-plugin-single-instance = { version = "2", optional = true }
 thiserror = "2.0.27"
 tokio = { version = "1.55.1", features = ["sync"] }
 uuid = { version = "1", features = ["v4"] }
@@ -33,3 +35,6 @@ tokio = { version = "1.55.1", features = ["macros", "rt"] }
 
 [build-dependencies]
 tauri-build = { version = "2", optional = true , features = [] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2-foundation = { version = "0.3", features = ["NSProcessInfo", "NSString"], optional = true }

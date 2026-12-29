@@ -15,7 +15,7 @@
   $effect(() => {
     void app.version;
     // One extra row says whether there is an older page.
-    load(api.alerts(PAGE + 1, offset), (list) => {
+    load('alerts', api.alerts(PAGE + 1, offset), (list) => {
       older = list.length > PAGE;
       alerts = list.slice(0, PAGE);
     });

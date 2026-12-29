@@ -8,5 +8,7 @@ pub mod commands;
 pub mod engine;
 pub mod protocol;
 pub mod runtime;
+#[cfg(feature = "app")]
+mod shell;
 pub mod store;
 pub mod transport;

@@ -5,13 +5,14 @@
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
-use tauri::{AppHandle, Emitter as _, Manager as _};
+use tauri::{AppHandle, Emitter as _, Manager as _, RunEvent};
 
 use crate::branding::branding;
 use crate::commands::handlers;
 use crate::engine::clock::SystemClock;
 use crate::engine::{Action, Engine};
 use crate::runtime::Runtime;
+use crate::shell;
 use crate::store::{DATABASE_FILE, Store};
 use crate::transport::TransportEvent;
 
@@ -34,11 +35,17 @@ fn lock(shared: &Mutex<Shared>) -> MutexGuard<'_, Shared> {
 }
 
 pub fn run() {
-    tauri::Builder::default()
+    let app = tauri::Builder::default()
+        // First, so that a second copy stops before it touches anything.
+        .plugin(tauri_plugin_single_instance::init(|app, _, _| {
+            shell::show_window(app);
+        }))
+        .on_window_event(shell::on_window_event)
         .setup(|app| {
             if let Some(window) = app.get_webview_window("main") {
                 window.set_title(&branding().app_name)?;
             }
+            shell::set_up(app.handle());
             start(app.handle())?;
             Ok(())
         })
@@ -67,8 +74,20 @@ pub fn run() {
             #[cfg(debug_assertions)]
             handlers::simulator::sim_bluetooth,
         ])
-        .run(tauri::generate_context!())
+        .build(tauri::generate_context!())
         .expect("the app could not start");
+    app.run(|app, event| match event {
+        // Every way of quitting ends here.
+        RunEvent::Exit => {
+            if let Some(state) = app.try_state::<AppState>() {
+                state.lock().shutdown(chrono::Utc::now());
+            }
+        }
+        // A click on the Dock icon while the window is hidden.
+        #[cfg(target_os = "macos")]
+        RunEvent::Reopen { .. } => shell::show_window(app),
+        _ => {}
+    });
 }
 
 fn start(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
@@ -122,6 +141,8 @@ async fn run_engine<T>(
     T: crate::transport::Transport + Send + Sync + 'static,
 {
     let mut every = tokio::time::interval(Duration::from_secs(1));
+    // After a stall, carry on; do not replay the missed seconds.
+    every.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     loop {
         let (actions, ticked) = tokio::select! {
             Some(event) = events.recv() => {

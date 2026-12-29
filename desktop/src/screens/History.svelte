@@ -16,7 +16,7 @@
 
   $effect(() => {
     void app.version;
-    load(api.users(), (list) => (users = list));
+    load('users', api.users(), (list) => (users = list));
     // One extra row says whether there is another page.
     const query = {
       userId: userId || null,
@@ -25,7 +25,7 @@
       limit: shown + 1,
       offset: 0,
     };
-    load(api.visits(query), (list) => {
+    load('visits', api.visits(query), (list) => {
       more = list.length > shown;
       visits = list.slice(0, shown);
     });

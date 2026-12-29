@@ -2,7 +2,7 @@
   import { listen } from '@tauri-apps/api/event';
   import branding from '../branding.json';
   import { api, type ScanState } from './lib/api';
-  import { app, load, refresh } from './lib/refresh.svelte';
+  import { app, clearErrors, load, refresh } from './lib/refresh.svelte';
   import Alerts from './screens/Alerts.svelte';
   import History from './screens/History.svelte';
   import Live from './screens/Live.svelte';
@@ -33,7 +33,7 @@
 
   $effect(() => {
     void app.version;
-    load(api.live(), (live) => {
+    load('status', api.live(), (live) => {
       scan = live.scan;
       failure = live.error;
     });
@@ -47,7 +47,7 @@
   </div>
   {#each screens as name (name)}
     {#if name !== 'Simulator' || simulator}
-      <button aria-current={screen === name ? 'page' : undefined} onclick={() => ((screen = name), (app.error = ''))}>{name}</button>
+      <button aria-current={screen === name ? 'page' : undefined} onclick={() => ((screen = name), clearErrors())}>{name}</button>
     {/if}
   {/each}
 </nav>
@@ -59,6 +59,9 @@
     <p class="banner" role="alert">⚠ Something went wrong and may not have been saved: {failure}</p>
   {/if}
   {#if app.error}<p class="error" role="alert">{app.error}</p>{/if}
+  {#each [...new Set(Object.values(app.loadErrors))] as message (message)}
+    <p class="error" role="alert">Could not load: {message}</p>
+  {/each}
   {#if screen === 'Live'}<Live />
   {:else if screen === 'History'}<History />
   {:else if screen === 'Users'}<Users {simulator} counterpart={branding.counterpartName} />

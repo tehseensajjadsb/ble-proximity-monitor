@@ -27,7 +27,7 @@
 
   $effect(() => {
     void app.version;
-    load(api.users(), (list) => (users = list));
+    load('users', api.users(), (list) => (users = list));
   });
 
   $effect(() => {

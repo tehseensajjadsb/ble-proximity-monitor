@@ -13,7 +13,7 @@
 
   $effect(() => {
     void app.version;
-    load(api.live(), (live) => (rows = live.rows));
+    load('live', api.live(), (live) => (rows = live.rows));
   });
 </script>
 

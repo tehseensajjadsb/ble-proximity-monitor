@@ -123,6 +123,8 @@ pub struct Engine<C: Clock> {
     deliveries: Deliveries,
     registration: Option<Registration>,
     scanning: bool,
+    /// When scanning stopped, if that could not be saved yet.
+    pending_stop: Option<DateTime<Utc>>,
     last_tick: DateTime<Utc>,
     alive_saved: DateTime<Utc>,
     /// Actions not yet handed to the caller.
@@ -161,6 +163,7 @@ impl<C: Clock> Engine<C> {
             deliveries: Deliveries::default(),
             registration: None,
             scanning: false,
+            pending_stop: None,
             last_tick: now,
             alive_saved: now,
             actions: Vec::new(),
@@ -186,6 +189,8 @@ impl<C: Clock> Engine<C> {
     pub fn scanning_started(&mut self) -> Result<()> {
         // Before `last_tick` is reset below.
         self.check_clock()?;
+        // The earlier stop has to be written before the new start.
+        self.flush_stop()?;
         if self.scanning {
             return Ok(());
         }
@@ -200,18 +205,27 @@ impl<C: Clock> Engine<C> {
         Ok(())
     }
 
-    /// Quit, Bluetooth off or an adapter error.
+    /// Quit, Bluetooth off or an adapter error. Nothing more is logged even if
+    /// this cannot be saved; saving is then retried by [`Engine::tick`], with
+    /// the time scanning really stopped.
     pub fn scanning_stopped(&mut self) -> Result<()> {
-        self.check_clock()?;
-        if !self.scanning {
-            return Ok(());
+        let clock = self.check_clock();
+        if self.scanning {
+            self.scanning = false;
+            self.pending_stop = Some(self.clock.now());
+            self.everyone_away();
         }
-        let now = self.clock.now();
-        self.store
-            .writer()
-            .add_event(EventType::ScanStopped, None, None, now)?;
-        self.scanning = false;
-        self.everyone_away();
+        self.flush_stop()?;
+        clock
+    }
+
+    fn flush_stop(&mut self) -> Result<()> {
+        if let Some(at) = self.pending_stop {
+            self.store
+                .writer()
+                .add_event(EventType::ScanStopped, None, None, at)?;
+            self.pending_stop = None;
+        }
         Ok(())
     }
 
@@ -221,6 +235,7 @@ impl<C: Clock> Engine<C> {
         let now = self.clock.now();
         self.last_tick = now;
         self.expire_registration()?;
+        self.flush_stop()?;
         if !self.scanning {
             return Ok(std::mem::take(&mut self.actions));
         }
@@ -420,6 +435,8 @@ impl<C: Clock> Engine<C> {
     /// "Block now": blacklists the user's current ID, for a lost phone.
     pub fn block(&mut self, user_id: &str) -> Result<()> {
         self.check_clock()?;
+        // Or the visit would seem to last until the block.
+        self.flush_stop()?;
         let device = self
             .store
             .live_device(user_id)?

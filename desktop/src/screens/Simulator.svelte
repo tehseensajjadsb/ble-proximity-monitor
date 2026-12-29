@@ -6,7 +6,7 @@
 
   $effect(() => {
     void app.version;
-    load(api.sim(), (s) => (sim = s));
+    load('simulator', api.sim(), (s) => (sim = s));
   });
 </script>
 

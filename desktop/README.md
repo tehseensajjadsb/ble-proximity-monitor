@@ -1,7 +1,7 @@
 # Desktop app
 
-Milestones 1 and 2 are built: the engine in `src-tauri/`, and a window with the
-five screens in `src/`. **The app does not use Bluetooth yet** (milestones 4 and
+Milestones 1 to 3 are built: the engine in `src-tauri/`, a window with the five
+screens in `src/`, the tray, and handling of interruptions. **The app does not use Bluetooth yet** (milestones 4 and
 5); development builds run on simulated phones. `feasibility/` is the
 command-line scanner from milestone 0.
 
@@ -31,6 +31,24 @@ it never mixes with real history.
 npm run check && npm test
 ```
 
+## The tray and quitting
+
+- Closing the window hides it and scanning continues. **Open** in the tray menu,
+  opening the app again, or a click on the Dock icon brings it back. Where no
+  tray can be made (some Linux desktops), closing minimises instead.
+- **Quit** records `scan_stopped`. If the app is killed, or that cannot be
+  saved, the next start records it at the last time the app was known alive.
+- On macOS the app asks not to be napped. The computer may still sleep, which
+  interrupts any visit.
+
+## Checking milestone 3 by hand
+
+1. Start the app and check there is an icon in the menu bar with Open and Quit.
+2. Close the window, then choose **Open**: the window returns.
+3. Register a simulated phone, then let the Mac sleep for a minute. After waking,
+   **History** should show that visit as Interrupted and a new one as Here now.
+4. Choose **Quit**, start again: the last visit is Interrupted.
+
 ## Renaming the app
 
 Edit `branding.json`, and set `productName` in `src-tauri/tauri.conf.json` to
@@ -39,8 +57,6 @@ bundle identifier and database name do not change.
 
 ## Not done yet
 
-- Tray, single instance, and writing `scan_stopped` on quit (milestone 3). Until
-  then every quit is recorded at the next start as if it had been a crash.
 - Real Bluetooth. A release build shows "Scanning has stopped".
 - Installers have not been built on any OS.
 
