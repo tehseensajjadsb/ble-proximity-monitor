@@ -7,5 +7,6 @@ pub mod branding;
 pub mod commands;
 pub mod engine;
 pub mod protocol;
+pub mod runtime;
 pub mod store;
 pub mod transport;

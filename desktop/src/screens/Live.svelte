@@ -1,7 +1,7 @@
 <script lang="ts">
   import { api, type LiveRow, type UserState } from '../lib/api';
   import { localTime, signal } from '../lib/format';
-  import { app } from '../lib/refresh.svelte';
+  import { app, load } from '../lib/refresh.svelte';
 
   const labels: Record<UserState, string> = {
     present: '● Present',
@@ -13,7 +13,7 @@
 
   $effect(() => {
     void app.version;
-    api.live().then((live) => (rows = live.rows));
+    load(api.live(), (live) => (rows = live.rows));
   });
 </script>
 

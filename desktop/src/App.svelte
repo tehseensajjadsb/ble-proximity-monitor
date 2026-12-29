@@ -2,7 +2,7 @@
   import { listen } from '@tauri-apps/api/event';
   import branding from '../branding.json';
   import { api, type ScanState } from './lib/api';
-  import { app, refresh } from './lib/refresh.svelte';
+  import { app, load, refresh } from './lib/refresh.svelte';
   import Alerts from './screens/Alerts.svelte';
   import History from './screens/History.svelte';
   import Live from './screens/Live.svelte';
@@ -21,6 +21,7 @@
   let screen = $state<(typeof screens)[number]>('Live');
   let scan = $state<ScanState>('scanning');
   let simulator = $state(false);
+  let failure = $state<string | null>(null);
 
   document.title = branding.appName;
   api.hasSimulator().then((has) => (simulator = has));
@@ -32,7 +33,10 @@
 
   $effect(() => {
     void app.version;
-    api.live().then((live) => (scan = live.scan));
+    load(api.live(), (live) => {
+      scan = live.scan;
+      failure = live.error;
+    });
   });
 </script>
 
@@ -50,6 +54,9 @@
 <main>
   {#if scan !== 'scanning'}
     <p class="banner" role="alert">⚠ {problems[scan]}</p>
+  {/if}
+  {#if failure}
+    <p class="banner" role="alert">⚠ Something went wrong and may not have been saved: {failure}</p>
   {/if}
   {#if app.error}<p class="error" role="alert">{app.error}</p>{/if}
   {#if screen === 'Live'}<Live />

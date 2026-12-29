@@ -6,6 +6,11 @@ export function refresh() {
   app.now = Date.now();
 }
 
+/** For refreshes: shows why the screen could not be loaded. */
+export function load<T>(request: Promise<T>, use: (value: T) => void) {
+  request.then(use).catch((error) => (app.error = String(error)));
+}
+
 /** Runs a command and shows its message if it fails. */
 export async function attempt(work: () => Promise<unknown>): Promise<boolean> {
   try {

@@ -1,7 +1,7 @@
 <script lang="ts">
   import { api, type Alert } from '../lib/api';
   import { localTime } from '../lib/format';
-  import { app } from '../lib/refresh.svelte';
+  import { app, load } from '../lib/refresh.svelte';
 
   const PAGE = 50;
   const labels = {
@@ -9,14 +9,15 @@
     blacklistedSeen: '⛔ Blacklisted phone heard',
   };
   let alerts = $state<Alert[]>([]);
-  let shown = $state(PAGE);
-  let more = $state(false);
+  let offset = $state(0);
+  let older = $state(false);
 
   $effect(() => {
     void app.version;
-    api.alerts(shown + 1, 0).then((list) => {
-      more = list.length > shown;
-      alerts = list.slice(0, shown);
+    // One extra row says whether there is an older page.
+    load(api.alerts(PAGE + 1, offset), (list) => {
+      older = list.length > PAGE;
+      alerts = list.slice(0, PAGE);
     });
   });
 </script>
@@ -38,5 +39,8 @@
       {/each}
     </tbody>
   </table>
-  {#if more && shown < 450}<button onclick={() => (shown += PAGE)}>Show more</button>{/if}
+  <div class="filters">
+    {#if offset > 0}<button onclick={() => (offset -= PAGE)}>Newer</button>{/if}
+    {#if older}<button onclick={() => (offset += PAGE)}>Older</button>{/if}
+  </div>
 {/if}

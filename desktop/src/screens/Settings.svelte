@@ -1,7 +1,7 @@
 <script lang="ts">
   import { api, type LiveRow, type Settings } from '../lib/api';
   import { signal } from '../lib/format';
-  import { app, attempt } from '../lib/refresh.svelte';
+  import { app, attempt, load } from '../lib/refresh.svelte';
 
   const fields = [
     { key: 'enterRssi', label: 'Enter signal (dBm)', min: -100, max: -20 },
@@ -19,7 +19,7 @@
 
   $effect(() => {
     void app.version;
-    api.live().then((live) => (rows = live.rows.filter((r) => r.state !== 'noPhone')));
+    load(api.live(), (live) => (rows = live.rows.filter((r) => r.state !== 'noPhone')));
   });
 
   async function save(event: SubmitEvent) {

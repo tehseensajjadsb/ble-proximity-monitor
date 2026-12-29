@@ -11,34 +11,11 @@ use crate::branding::branding;
 use crate::commands::handlers;
 use crate::engine::clock::SystemClock;
 use crate::engine::{Action, Engine};
+use crate::runtime::Runtime;
 use crate::store::{DATABASE_FILE, Store};
-use crate::transport::{StopReason, TransportEvent};
+use crate::transport::TransportEvent;
 
-#[derive(Debug, Clone, Copy)]
-pub enum ScanState {
-    Scanning,
-    BluetoothOff,
-    PermissionMissing,
-    AdapterError,
-    Stopped,
-}
-
-impl ScanState {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Scanning => "scanning",
-            Self::BluetoothOff => "bluetoothOff",
-            Self::PermissionMissing => "permissionMissing",
-            Self::AdapterError => "adapterError",
-            Self::Stopped => "stopped",
-        }
-    }
-}
-
-pub struct Shared {
-    pub engine: Engine<SystemClock>,
-    pub scan: ScanState,
-}
+pub type Shared = Runtime<SystemClock>;
 
 pub struct AppState {
     shared: Arc<Mutex<Shared>>,
@@ -102,10 +79,7 @@ fn start(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
     }
     std::fs::create_dir_all(&folder)?;
     let store = Store::open(&folder.join(DATABASE_FILE))?;
-    let shared = Arc::new(Mutex::new(Shared {
-        engine: Engine::new(store, SystemClock)?,
-        scan: ScanState::Stopped,
-    }));
+    let shared = Arc::new(Mutex::new(Runtime::new(Engine::new(store, SystemClock)?)));
 
     #[cfg(debug_assertions)]
     {
@@ -149,37 +123,16 @@ async fn run_engine<T>(
 {
     let mut every = tokio::time::interval(Duration::from_secs(1));
     loop {
-        let (result, ticked) = tokio::select! {
-            Some(event) = events.recv() => (handle(&mut lock(&shared), event), false),
-            _ = every.tick() => (lock(&shared).engine.tick(), true),
+        let (actions, ticked) = tokio::select! {
+            Some(event) = events.recv() => {
+                (lock(&shared).on_event(event, chrono::Utc::now()), false)
+            }
+            _ = every.tick() => (lock(&shared).tick(chrono::Utc::now()), true),
         };
-        match result {
-            Ok(actions) => perform(&app, &shared, &transport, actions),
-            Err(error) => eprintln!("engine error: {error}"),
-        }
+        perform(&app, &shared, &transport, actions);
         if ticked {
             // A window that is not listening yet is not an error.
             let _ = app.emit("changed", ());
-        }
-    }
-}
-
-fn handle(shared: &mut Shared, event: TransportEvent) -> crate::engine::Result<Vec<Action>> {
-    match event {
-        TransportEvent::Sighting(sighting) => shared.engine.sighting(&sighting),
-        TransportEvent::ScanningStarted => {
-            shared.engine.scanning_started()?;
-            shared.scan = ScanState::Scanning;
-            Ok(Vec::new())
-        }
-        TransportEvent::ScanningStopped(reason) => {
-            shared.scan = match reason {
-                StopReason::BluetoothOff => ScanState::BluetoothOff,
-                StopReason::PermissionMissing => ScanState::PermissionMissing,
-                StopReason::AdapterError => ScanState::AdapterError,
-            };
-            shared.engine.scanning_stopped()?;
-            Ok(Vec::new())
         }
     }
 }

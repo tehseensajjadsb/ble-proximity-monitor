@@ -3,7 +3,7 @@
   import { api, type DeviceStatus, type Registration, type User } from '../lib/api';
   import { localTime, secondsLeft } from '../lib/format';
   import Modal from '../lib/Modal.svelte';
-  import { app, attempt } from '../lib/refresh.svelte';
+  import { app, attempt, load } from '../lib/refresh.svelte';
 
   let { simulator, counterpart }: { simulator: boolean; counterpart: string } = $props();
 
@@ -27,7 +27,7 @@
 
   $effect(() => {
     void app.version;
-    api.users().then((list) => (users = list));
+    load(api.users(), (list) => (users = list));
   });
 
   $effect(() => {

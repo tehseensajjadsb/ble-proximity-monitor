@@ -4,7 +4,7 @@ use serde::Serialize;
 use tauri::State;
 
 use super::views::{self, AlertView, LiveRow, SettingsView, UserView, VisitQuery, VisitView};
-use crate::app::{AppState, Shared};
+use crate::app::AppState;
 use crate::engine::{EngineError, Registration};
 use crate::store::format_time;
 
@@ -44,6 +44,8 @@ impl RegistrationView {
 #[serde(rename_all = "camelCase")]
 pub struct LiveScreen {
     scan: &'static str,
+    /// The engine's last recent failure, such as a database that cannot be written.
+    error: Option<String>,
     rows: Vec<LiveRow>,
 }
 
@@ -51,7 +53,8 @@ pub struct LiveScreen {
 pub fn get_live(state: State<'_, AppState>) -> Answer<LiveScreen> {
     let shared = state.lock();
     Ok(LiveScreen {
-        scan: shared.scan.as_str(),
+        scan: shared.scan().as_str(),
+        error: shared.error(chrono::Utc::now()).map(String::from),
         rows: views::live(&shared.engine).map_err(explain)?,
     })
 }
@@ -84,7 +87,7 @@ pub fn start_registration(state: State<'_, AppState>, user_id: String) -> Answer
 
 #[tauri::command]
 pub fn current_registration(state: State<'_, AppState>) -> Answer<Option<RegistrationView>> {
-    let shared: std::sync::MutexGuard<'_, Shared> = state.lock();
+    let shared = state.lock();
     shared
         .engine
         .registration()

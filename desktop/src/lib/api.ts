@@ -75,7 +75,7 @@ export interface Sim {
 }
 
 export const api = {
-  live: () => invoke<{ scan: ScanState; rows: LiveRow[] }>('get_live'),
+  live: () => invoke<{ scan: ScanState; error: string | null; rows: LiveRow[] }>('get_live'),
   users: () => invoke<User[]>('list_users'),
   addUser: (name: string) => invoke<string>('add_user', { name }),
   renameUser: (userId: string, name: string) => invoke<void>('rename_user', { userId, name }),

@@ -1,12 +1,12 @@
 <script lang="ts">
   import { api, type Sim } from '../lib/api';
-  import { app, attempt } from '../lib/refresh.svelte';
+  import { app, attempt, load } from '../lib/refresh.svelte';
 
   let sim = $state<Sim | null>(null);
 
   $effect(() => {
     void app.version;
-    api.sim().then((s) => (sim = s));
+    load(api.sim(), (s) => (sim = s));
   });
 </script>
 

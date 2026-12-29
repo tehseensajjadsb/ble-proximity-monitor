@@ -1,7 +1,7 @@
 <script lang="ts">
   import { api, type User, type Visit } from '../lib/api';
   import { duration, localDayStart, localTime } from '../lib/format';
-  import { app } from '../lib/refresh.svelte';
+  import { app, load } from '../lib/refresh.svelte';
 
   const PAGE = 50;
   const labels = { complete: 'Complete', hereNow: '● Here now', interrupted: '⚠ Interrupted' };
@@ -16,7 +16,7 @@
 
   $effect(() => {
     void app.version;
-    api.users().then((list) => (users = list));
+    load(api.users(), (list) => (users = list));
     // One extra row says whether there is another page.
     const query = {
       userId: userId || null,
@@ -25,7 +25,7 @@
       limit: shown + 1,
       offset: 0,
     };
-    api.visits(query).then((list) => {
+    load(api.visits(query), (list) => {
       more = list.length > shown;
       visits = list.slice(0, shown);
     });
