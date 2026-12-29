@@ -37,7 +37,7 @@ import dev.proximity.phone.ui.statusTitle
 @SuppressLint("MissingPermission") // Checked in onStartCommand before any Bluetooth call.
 class BroadcastService : Service(), StatusGattServer.Listener {
     private val handler = Handler(Looper.getMainLooper())
-    private val retries = RetrySchedule()
+    private val retries = RetrySchedule(SystemClock::elapsedRealtime)
     private val awakeBudget = AwakeBudget(SystemClock::elapsedRealtime)
     private val wakeLock by lazy {
         powerManager.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, WAKE_LOCK_TAG)
@@ -258,8 +258,8 @@ class BroadcastService : Service(), StatusGattServer.Listener {
         gattServer?.close()
         gattServer = null
         gattReady = false
-        retries.reset()
-        allowSleep()
+        forgetFailures()
+        releaseWakeLock()
     }
 
     private fun gattFailed(reason: String) {
@@ -300,8 +300,8 @@ class BroadcastService : Service(), StatusGattServer.Listener {
     }
 
     private fun onAdvertisingStarted() {
-        retries.reset()
-        allowSleep()
+        retries.started()
+        releaseWakeLock()
         log("advertising started")
         setState(BroadcastState.ON)
     }
@@ -309,7 +309,7 @@ class BroadcastService : Service(), StatusGattServer.Listener {
     private fun onAdvertisingFailed(errorCode: Int) {
         log("advertising failed, code $errorCode")
         if (errorCode == AdvertisingSetCallback.ADVERTISE_FAILED_FEATURE_UNSUPPORTED) {
-            allowSleep()
+            releaseWakeLock()
             setState(stateAfterFailure(BroadcastState.UNSUPPORTED))
         } else {
             setState(stateAfterFailure(BroadcastState.RETRYING))
@@ -322,6 +322,8 @@ class BroadcastService : Service(), StatusGattServer.Listener {
         if (advertiser.isActive) BroadcastState.ON else failed
 
     private fun scheduleRetry() {
+        forgetFailuresIfRecovered()
+        retries.failed()
         val delay = retries.nextDelayMillis()
         log("retrying in ${delay / 1000} s")
         handler.removeCallbacks(retry)
@@ -330,12 +332,21 @@ class BroadcastService : Service(), StatusGattServer.Listener {
     }
 
     private fun stayAwake(waitMillis: Long) {
+        forgetFailuresIfRecovered()
         val millis = awakeBudget.grant(waitMillis)
         if (millis > 0) wakeLock.acquire(millis)
     }
 
-    private fun allowSleep() {
+    private fun forgetFailuresIfRecovered() {
+        if (retries.hasRecovered()) forgetFailures()
+    }
+
+    private fun forgetFailures() {
+        retries.reset()
         awakeBudget.reset()
+    }
+
+    private fun releaseWakeLock() {
         if (wakeLock.isHeld) wakeLock.release()
     }
 
