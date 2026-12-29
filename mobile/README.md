@@ -3,7 +3,8 @@
 Only milestone 0 exists so far: a test build with the real broadcast service
 that sends a fixed test ID. There is no QR scanning or registration yet.
 
-**Milestone 0 status: not passed.** No test with a real phone has been run.
+**Milestone 0 status: not passed.** One short run has been made on a Galaxy S24
+(see below). The 3-hour test and a status write while locked are still to do.
 
 This is a prototype with no authentication. It is not a secure system and is not
 proof of attendance.
@@ -60,6 +61,20 @@ connectable; status writes and rejections matched section 4.5, including with a
 PIN lock; broadcasting resumed after disconnects, after Bluetooth off and on,
 and after the process was killed; Stop ended it. An emulator has no radio and no
 Samsung power management, so none of this counts towards milestone 0.
+
+## Results so far on a Galaxy S24
+
+Run A, 2026-12-29, Android 17, One UI 9.0, 5.7 minutes, from the phone and
+scanner logs:
+
+- The scanner heard the phone 247 times; longest gap 12.3 s.
+- Median signal: -69 dBm at 1 m, -87 dBm in the next room.
+- `active`, `replaced`, `active` were written and logged by both sides, and the
+  phone was heard again 0.6 to 3.4 s after each.
+- The screen stayed on, so no write was tested with the phone locked.
+- A `conflict` write sent right after another failed on the Mac with
+  `Device not found` and never reached the phone's log.
+- The `room` distance was not marked.
 
 ## Milestone 0 hardware test (Galaxy S24)
 
@@ -146,7 +161,7 @@ including this README, still has to be edited by hand.
 
 ## Known problems and limits
 
-- Nothing has been tested on a real radio.
+- Only one short run has been made on a real radio.
 - Android 8 to 16 have not been run at all.
 - Retry timers do not run while the phone's processor sleeps, so a retry that
   starts with the screen off can take longer than the spec's delay. The app
