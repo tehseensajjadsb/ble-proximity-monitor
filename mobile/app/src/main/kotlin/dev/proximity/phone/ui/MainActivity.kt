@@ -53,7 +53,12 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+
+private val startable =
+    setOf(BroadcastState.STOPPED, BroadcastState.NO_PERMISSION, BroadcastState.REFUSED)
 
 /** Milestone 0 screen. The real scan and status screens come in milestone 2. */
 class MainActivity : ComponentActivity() {
@@ -77,7 +82,7 @@ private fun TestScreen() {
     var denied by rememberSaveable { mutableStateOf(false) }
     val log by produceState("") {
         while (true) {
-            value = EventLog.read(context)
+            value = withContext(Dispatchers.IO) { EventLog.tail(context, 8_000) }
             delay(1000)
         }
     }
@@ -108,7 +113,7 @@ private fun TestScreen() {
         state.statusAt?.let { Text(stringResource(R.string.status_received, localTime(it))) }
         Text(stringResource(broadcastText(broadcast)), style = MaterialTheme.typography.titleMedium)
 
-        if (broadcast == BroadcastState.STOPPED || broadcast == BroadcastState.NO_PERMISSION) {
+        if (broadcast in startable) {
             if (Manifest.permission.BLUETOOTH_ADVERTISE in missing ||
                 Manifest.permission.BLUETOOTH_CONNECT in missing
             ) {
@@ -149,7 +154,7 @@ private fun TestScreen() {
             val send = Intent(Intent.ACTION_SEND)
                 .setType("text/plain")
                 // Android limits how much an intent can carry, so only the newest part goes.
-                .putExtra(Intent.EXTRA_TEXT, EventLog.read(context).takeLast(100_000))
+                .putExtra(Intent.EXTRA_TEXT, EventLog.tail(context, 100_000))
             context.startActivity(Intent.createChooser(send, null))
         }) { Text(stringResource(R.string.share_log)) }
         Text(

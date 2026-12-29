@@ -53,6 +53,9 @@ After changing a dependency, update the lock file:
 The app never scans and asks for no location permission. `CAMERA`, boot restart
 and the battery exemption prompt belong to later milestones and are not declared.
 
+The S24 runs use the build of commit `3adc04c`. Later changes to restarting
+advertising, storage and the log have been run only on the emulator.
+
 ## What has been checked without hardware
 
 On 2026-12-29, on an Android 17 emulator with a virtual BLE central (Bumble):
@@ -152,8 +155,11 @@ including this README, still has to be edited by hand.
 - `service/FeasibilityIdentity.kt` supplies the first test vector. It goes away
   when registration exists. `state.json` still gets its own random instance ID.
 - "Restart advertising if needed" after a disconnect: Android cannot say whether
-  an advertisement is still running, so it is always restarted. This includes
-  disconnects of other BLE devices, such as a watch.
+  an advertisement is still running, so a replacement is always started, and the
+  old one stopped once it is on air. This includes disconnects of other BLE
+  devices, such as a watch. A start with no answer in 5 seconds counts as failed.
+- If Android refuses to let the service run, a notification says broadcasting
+  has stopped, if notifications are allowed.
 - A GATT server that does not report its service within 5 seconds is reopened,
   on the same retry schedule as advertising.
 - The event log is `events.log`, capped at about 1 MB plus one older file. It
@@ -167,5 +173,9 @@ including this README, still has to be edited by hand.
   starts with the screen off can take longer than the spec's delay. The app
   holds no wake lock. The phone log shows `advertising failed` if this matters.
 - While a device stays connected to the phone, it may not be advertising.
+  Nothing disconnects it.
+- The app is not told if Android turns a running advertisement off.
+- The refused-restart notification and a failed state save have not been
+  triggered on any device.
 - Restart after a reboot or app update is milestone 4 and is not built. After
   either, open the app and tap Start.

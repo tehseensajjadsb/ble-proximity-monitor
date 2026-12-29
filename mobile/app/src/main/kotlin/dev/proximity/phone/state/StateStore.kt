@@ -1,50 +1,55 @@
 package dev.proximity.phone.state
 
 import android.content.Context
-import android.util.AtomicFile
-import java.io.File
 import java.io.FileNotFoundException
+import java.io.IOException
 import java.security.SecureRandom
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import org.json.JSONException
 
 /** Loads and saves state.json. One instance per process. */
-class StateStore private constructor(directory: File) {
-    private val file = AtomicFile(File(directory, "state.json"))
+class StateStore(private val file: StateFile) {
     private val mutableState = MutableStateFlow(load())
     val state: StateFlow<StoredState> = mutableState.asStateFlow()
 
-    /** Saves before publishing, so nothing is shown that would be lost if the process died. */
+    /**
+     * Saves before publishing, so nothing is shown that would be lost if the process died.
+     * Returns false, and changes nothing, if it could not be saved.
+     */
     @Synchronized
-    fun update(change: (StoredState) -> StoredState) {
+    fun update(change: (StoredState) -> StoredState): Boolean {
         val next = change(mutableState.value)
-        if (next == mutableState.value) return
-        save(next)
+        if (next == mutableState.value) return true
+        if (!save(next)) return false
         mutableState.value = next
+        return true
     }
 
+    /**
+     * Only a missing or corrupt file starts afresh. Any other read error is thrown, because
+     * carrying on would overwrite a registration that may well be intact.
+     */
     private fun load(): StoredState {
         try {
-            return StoredState.fromJson(file.readFully().decodeToString())
+            return StoredState.fromJson(file.read().decodeToString())
         } catch (_: FileNotFoundException) {
             // First launch.
-        } catch (_: Exception) {
-            // Unreadable file. Start again, which means registering again.
+        } catch (_: JSONException) {
+            // Corrupt. The phone has to be registered again.
+        } catch (_: NoSuchElementException) {
+            // An unknown status, so also corrupt.
         }
         val bytes = ByteArray(4).also { SecureRandom().nextBytes(it) }
-        return StoredState(instanceId = bytes.joinToString("") { "%02x".format(it) }).also(::save)
+        return StoredState(instanceId = bytes.joinToString("") { "%02x".format(it) }).also { save(it) }
     }
 
-    private fun save(state: StoredState) {
-        val stream = file.startWrite()
-        try {
-            stream.write(state.toJson().encodeToByteArray())
-            file.finishWrite(stream)
-        } catch (e: Exception) {
-            file.failWrite(stream)
-            throw e
-        }
+    private fun save(state: StoredState): Boolean = try {
+        file.write(state.toJson().encodeToByteArray())
+        true
+    } catch (_: IOException) {
+        false
     }
 
     companion object {
@@ -52,7 +57,8 @@ class StateStore private constructor(directory: File) {
         private var instance: StateStore? = null
 
         fun get(context: Context): StateStore = instance ?: synchronized(this) {
-            instance ?: StateStore(context.applicationContext.noBackupFilesDir).also { instance = it }
+            instance ?: StateStore(AtomicStateFile(context.applicationContext.noBackupFilesDir))
+                .also { instance = it }
         }
     }
 }

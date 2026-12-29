@@ -15,6 +15,7 @@ object GattError {
     const val REQUEST_NOT_SUPPORTED = 0x06
     const val INVALID_OFFSET = 0x07
     const val INVALID_ATTRIBUTE_LENGTH = 0x0D
+    const val UNLIKELY_ERROR = 0x0E
 }
 
 sealed interface StatusWrite {

@@ -31,4 +31,5 @@
     <string name="open_settings">Open settings</string>
     <string name="identifiers">Device ID %1$s\nInstance ID %2$s\n%3$s</string>
     <string name="share_log">Share log</string>
+    <string name="broadcast_refused">Android stopped broadcasting. Open the app and tap Start.</string>
 </resources>

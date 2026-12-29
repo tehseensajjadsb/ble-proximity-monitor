@@ -28,8 +28,11 @@ class StatusGattServer(
     interface Listener {
         fun onServiceAdded(success: Boolean)
 
-        /** Must save an accepted status before returning; the response is sent afterwards. */
-        fun onStatusWrite(write: StatusWrite, value: ByteArray)
+        /**
+         * Must save an accepted status before returning; the response is sent afterwards.
+         * Returns false if it could not be saved.
+         */
+        fun onStatusWrite(write: StatusWrite, value: ByteArray): Boolean
 
         fun onConnected()
 
@@ -65,8 +68,9 @@ class StatusGattServer(
                     GattError.WRITE_NOT_PERMITTED
                 } else {
                     val write = StatusWrite.evaluate(preparedWrite, offset, bytes)
-                    listener.onStatusWrite(write, bytes)
-                    (write as? StatusWrite.Rejected)?.error ?: GattError.SUCCESS
+                    val saved = listener.onStatusWrite(write, bytes)
+                    (write as? StatusWrite.Rejected)?.error
+                        ?: if (saved) GattError.SUCCESS else GattError.UNLIKELY_ERROR
                 }
                 if (responseNeeded) respond(device, requestId, error, offset)
             }

@@ -14,6 +14,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.ServiceInfo
+import android.os.BatteryManager
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
@@ -35,7 +36,7 @@ import dev.proximity.phone.ui.statusTitle
 class BroadcastService : Service(), StatusGattServer.Listener {
     private val handler = Handler(Looper.getMainLooper())
     private val retries = RetrySchedule()
-    private val advertiser = Advertiser(::onAdvertisingStarted, ::onAdvertisingFailed)
+    private val advertiser = Advertiser(handler, ::onAdvertisingStarted, ::onAdvertisingFailed)
     private var gattServer: StatusGattServer? = null
     private var gattReady = false
 
@@ -65,12 +66,22 @@ class BroadcastService : Service(), StatusGattServer.Listener {
         }
     }
 
-    // Only logged, as evidence of when the phone was locked during a hardware test.
+    // Only logged, as evidence of the phone's condition during a hardware test.
     private val screenReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
-            log(if (intent.action == Intent.ACTION_SCREEN_OFF) "screen off" else "screen on")
+            when (intent.action) {
+                Intent.ACTION_SCREEN_OFF -> log("screen off")
+                Intent.ACTION_SCREEN_ON -> log("screen on")
+                Intent.ACTION_USER_PRESENT -> log("unlocked")
+                Intent.ACTION_POWER_CONNECTED -> log("power connected")
+                Intent.ACTION_POWER_DISCONNECTED -> log("power disconnected")
+                PowerManager.ACTION_DEVICE_IDLE_MODE_CHANGED -> log("doze=${powerManager.isDeviceIdleMode}")
+            }
         }
     }
+
+    private val powerManager: PowerManager
+        get() = getSystemService(PowerManager::class.java)
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -87,14 +98,23 @@ class BroadcastService : Service(), StatusGattServer.Listener {
         registerReceiver(bluetoothReceiver, IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED))
         registerReceiver(
             screenReceiver,
-            IntentFilter(Intent.ACTION_SCREEN_OFF).apply { addAction(Intent.ACTION_SCREEN_ON) },
+            IntentFilter(Intent.ACTION_SCREEN_OFF).apply {
+                addAction(Intent.ACTION_SCREEN_ON)
+                addAction(Intent.ACTION_USER_PRESENT)
+                addAction(Intent.ACTION_POWER_CONNECTED)
+                addAction(Intent.ACTION_POWER_DISCONNECTED)
+                addAction(PowerManager.ACTION_DEVICE_IDLE_MODE_CHANGED)
+            },
         )
+        val charging = getSystemService(BatteryManager::class.java).isCharging
+        log("conditions: screenOn=${powerManager.isInteractive} doze=${powerManager.isDeviceIdleMode} charging=$charging")
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
             log("stopped by the user")
             store.update { it.copy(broadcastEnabled = false) }
+            getSystemService(NotificationManager::class.java).cancel(ALERT_ID)
             return stop(BroadcastState.STOPPED)
         }
         if (!hasBluetoothPermissions()) {
@@ -103,7 +123,7 @@ class BroadcastService : Service(), StatusGattServer.Listener {
         }
         if (intent?.action == ACTION_START) {
             log("start requested")
-            store.update {
+            val saved = store.update {
                 it.copy(
                     broadcastEnabled = true,
                     deviceId = FeasibilityIdentity.DEVICE_ID,
@@ -111,12 +131,18 @@ class BroadcastService : Service(), StatusGattServer.Listener {
                     registeredAt = it.registeredAt ?: utcNow(),
                 )
             }
+            if (!saved) log("could not save the state; a restart will not resume broadcasting")
         } else {
             log("restarted by the system")
             val state = store.state.value
             if (!state.broadcastEnabled || state.deviceId == null) return stop(BroadcastState.STOPPED)
         }
-        if (!enterForeground()) return stop(BroadcastState.STOPPED)
+        if (!enterForeground()) {
+            // broadcastEnabled stays true: the user did not ask for this.
+            alertNotRunning()
+            return stop(BroadcastState.REFUSED)
+        }
+        getSystemService(NotificationManager::class.java).cancel(ALERT_ID)
         if (gattServer == null) openBluetooth()
         return START_STICKY
     }
@@ -125,7 +151,8 @@ class BroadcastService : Service(), StatusGattServer.Listener {
         closeBluetooth()
         unregisterReceiver(bluetoothReceiver)
         unregisterReceiver(screenReceiver)
-        if (BroadcastState.current.value != BroadcastState.NO_PERMISSION) {
+        val keep = setOf(BroadcastState.NO_PERMISSION, BroadcastState.REFUSED)
+        if (BroadcastState.current.value !in keep) {
             BroadcastState.current.value = BroadcastState.STOPPED
         }
         log("service destroyed")
@@ -156,6 +183,24 @@ class BroadcastService : Service(), StatusGattServer.Listener {
         log("could not enter the foreground: ${e.javaClass.simpleName}")
         false
     }
+
+    /** An ordinary notification, which outlives the service. Tapping it opens the app. */
+    private fun alertNotRunning() {
+        val alert = Notification.Builder(this, CHANNEL_ID)
+            .setSmallIcon(dev.proximity.phone.R.drawable.ic_warning)
+            .setContentTitle(getString(dev.proximity.phone.R.string.broadcast_refused))
+            .setContentIntent(openApp())
+            .setAutoCancel(true)
+            .build()
+        getSystemService(NotificationManager::class.java).notify(ALERT_ID, alert)
+    }
+
+    private fun openApp(): PendingIntent = PendingIntent.getActivity(
+        this,
+        0,
+        Intent(this, MainActivity::class.java),
+        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+    )
 
     private fun openBluetooth() {
         handler.removeCallbacks(retry)
@@ -252,19 +297,23 @@ class BroadcastService : Service(), StatusGattServer.Listener {
         handler.postDelayed(retry, delay)
     }
 
-    override fun onStatusWrite(write: StatusWrite, value: ByteArray) {
+    override fun onStatusWrite(write: StatusWrite, value: ByteArray): Boolean {
         val hex = value.take(8).joinToString("") { "%02x".format(it) }
         val locked = getSystemService(KeyguardManager::class.java).isKeyguardLocked
-        val screenOn = getSystemService(PowerManager::class.java).isInteractive
+        val screenOn = powerManager.isInteractive
         log("status write value=$hex length=${value.size} result=$write locked=$locked screenOn=$screenOn")
-        if (write !is StatusWrite.Accepted || store.state.value.deviceId == null) return
+        if (write !is StatusWrite.Accepted || store.state.value.deviceId == null) return true
         val status = when (write.status) {
             MasterStatus.ACTIVE -> Status.ACTIVE
             MasterStatus.CONFLICT -> Status.CONFLICT
             MasterStatus.REPLACED -> Status.REPLACED
         }
-        store.update { it.copy(status = status, statusAt = utcNow()) }
+        if (!store.update { it.copy(status = status, statusAt = utcNow()) }) {
+            log("could not save the status")
+            return false
+        }
         updateNotification()
+        return true
     }
 
     override fun onConnected() = log("a BLE connection opened")
@@ -287,12 +336,6 @@ class BroadcastService : Service(), StatusGattServer.Listener {
     private fun notification(): Notification {
         val status = store.state.value.status
         val needsAttention = status == Status.CONFLICT || status == Status.REPLACED
-        val open = PendingIntent.getActivity(
-            this,
-            0,
-            Intent(this, MainActivity::class.java),
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
-        )
         return Notification.Builder(this, CHANNEL_ID)
             .setSmallIcon(
                 if (needsAttention) {
@@ -303,7 +346,7 @@ class BroadcastService : Service(), StatusGattServer.Listener {
             )
             .setContentTitle(getString(statusTitle(status)))
             .setContentText(getString(broadcastText(BroadcastState.current.value)))
-            .setContentIntent(open)
+            .setContentIntent(openApp())
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setVisibility(Notification.VISIBILITY_PUBLIC)
@@ -317,9 +360,15 @@ class BroadcastService : Service(), StatusGattServer.Listener {
         private const val ACTION_STOP = "dev.proximity.phone.STOP"
         private const val CHANNEL_ID = "broadcast"
         private const val NOTIFICATION_ID = 1
+        private const val ALERT_ID = 2
         private const val SERVICE_ADDED_TIMEOUT_MILLIS = 5_000L
 
         fun start(context: Context) {
+            // A service started this way must enter the foreground, which needs the permissions.
+            if (!context.hasBluetoothPermissions()) {
+                BroadcastState.current.value = BroadcastState.NO_PERMISSION
+                return
+            }
             context.startForegroundService(Intent(context, BroadcastService::class.java).setAction(ACTION_START))
         }
 

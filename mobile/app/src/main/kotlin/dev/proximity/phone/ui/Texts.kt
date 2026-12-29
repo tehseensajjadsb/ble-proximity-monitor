@@ -28,4 +28,5 @@ fun broadcastText(state: BroadcastState): Int = when (state) {
     BroadcastState.BLUETOOTH_OFF -> R.string.broadcast_bluetooth_off
     BroadcastState.UNSUPPORTED -> R.string.broadcast_unsupported
     BroadcastState.NO_PERMISSION -> R.string.broadcast_no_permission
+    BroadcastState.REFUSED -> R.string.broadcast_refused
 }

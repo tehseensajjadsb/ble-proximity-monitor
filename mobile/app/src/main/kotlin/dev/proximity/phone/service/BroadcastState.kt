@@ -11,6 +11,9 @@ enum class BroadcastState {
     BLUETOOTH_OFF,
     UNSUPPORTED,
     NO_PERMISSION,
+
+    /** Android would not let the service run, although the user had not stopped it. */
+    REFUSED,
     ;
 
     companion object {
