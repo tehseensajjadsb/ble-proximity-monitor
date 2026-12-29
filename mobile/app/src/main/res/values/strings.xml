@@ -29,9 +29,24 @@
     <string name="explain_notifications">The notification permission lets the app show that it is broadcasting.</string>
     <string name="permission_denied">Bluetooth permission was not given. Allow Nearby devices in the system settings.</string>
     <string name="open_settings">Open settings</string>
-    <string name="identifiers">Device ID %1$s\nInstance ID %2$s\n%3$s</string>
-    <string name="share_log">Share log</string>
+    <string name="identifiers">Device ID %1$s\nInstance ID %2$s</string>
     <string name="broadcast_refused">Android stopped broadcasting. Open the app and tap Start.</string>
     <string name="stop_not_saved">Stopped, but this could not be saved. Broadcasting may start again later.</string>
     <string name="state_unreadable">The saved data cannot be read. Close the app and open it again.</string>
+
+    <string name="scan_instruction">Open %1$s on your laptop and scan its QR code.</string>
+    <string name="scan_new_code">Scan new code</string>
+    <string name="scan_invalid">That is not a code from %1$s.</string>
+    <string name="scan_not_saved">Code read: device ID %1$s. This build does not save it yet.</string>
+    <string name="explain_camera">The camera permission lets this phone read the QR code shown by %1$s.</string>
+    <string name="allow_camera">Allow camera</string>
+    <string name="camera_denied">Camera permission was not given. Allow it in the system settings.</string>
+    <string name="camera_failed">The camera could not be started.</string>
+    <string name="cancel">Cancel</string>
+    <string name="ok">OK</string>
+
+    <string name="warning_bluetooth_off">Bluetooth is off.</string>
+    <string name="warning_bluetooth_permission">The Nearby devices permission is missing.</string>
+    <string name="warning_notification_permission">Notifications are not allowed, so no broadcasting notice is shown.</string>
+    <string name="warning_battery">Battery optimisation is on for this app, so broadcasting may be interrupted.</string>
 </resources>
