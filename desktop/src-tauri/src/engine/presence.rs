@@ -7,7 +7,7 @@ use chrono::{DateTime, TimeDelta, Utc};
 use super::settings::Settings;
 
 /// Smoothed RSSI is the mean of the readings this recent.
-const WINDOW: TimeDelta = TimeDelta::seconds(5);
+const WINDOW: TimeDelta = TimeDelta::seconds(7);
 const READINGS_TO_ENTER: u32 = 3;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -51,7 +51,7 @@ impl Presence {
         matches!(self.state, State::Present { .. })
     }
 
-    /// Mean of the readings from the last 5 seconds, if there are any.
+    /// Mean of the readings from the last 7 seconds, if there are any.
     pub fn smoothed(&self, now: DateTime<Utc>) -> Option<f64> {
         let recent = self.readings.iter().filter(|(at, _)| now - *at <= WINDOW);
         let (sum, count) = recent.fold((0.0, 0u32), |(s, n), (_, r)| (s + f64::from(*r), n + 1));
@@ -195,13 +195,13 @@ mod tests {
         let mut p = Presence::default();
         let s = Settings::default();
         feed(&mut p, 0, 2, -60);
-        assert_eq!(p.evaluate(at(8.0), &s), None);
+        assert_eq!(p.evaluate(at(10.0), &s), None);
         // A new candidate starts here, not at zero.
-        assert_eq!(feed(&mut p, 9, 13, -60), []);
+        assert_eq!(feed(&mut p, 11, 15, -60), []);
         assert_eq!(
-            feed(&mut p, 14, 14, -60),
+            feed(&mut p, 16, 16, -60),
             [Change::Enter {
-                at: at(9.0),
+                at: at(11.0),
                 rssi: -60
             }]
         );
@@ -220,13 +220,13 @@ mod tests {
         feed(&mut p, 0, 20, -60);
         // Out of range from here; the mean drops below -80 after a few readings.
         assert_eq!(feed(&mut p, 21, 40, -95), []);
-        assert_eq!(p.evaluate(at(82.0), &s), None);
-        let change = p.evaluate(at(83.0), &s);
-        // At t=23 the mean of the window is still (3 x -60 + 3 x -95) / 6 = -77.5.
+        assert_eq!(p.evaluate(at(83.0), &s), None);
+        let change = p.evaluate(at(84.0), &s);
+        // At t=24 the mean of the window is still (4 x -60 + 4 x -95) / 8 = -77.5.
         assert_eq!(
             change,
             Some(Change::Leave {
-                at: at(23.0),
+                at: at(24.0),
                 rssi: -78
             })
         );

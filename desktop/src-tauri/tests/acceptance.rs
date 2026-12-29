@@ -709,6 +709,39 @@ async fn sightings_queued_through_a_sleep_are_ignored() {
     assert_eq!(row.rssi, None, "the old reading is not used");
 }
 
+#[tokio::test]
+async fn a_clock_set_back_ends_visits_without_ending_before_they_began() {
+    for silent in [true, false] {
+        let mut w = World::new();
+        let (user, phone, _) = w.register("Ana").await;
+        // Set back straight after entering, before the 10-second save.
+        w.run(8).await;
+        let set_back_at = w.t();
+        assert_eq!(w.state(&user), UserState::Present);
+        w.silence(&phone, silent);
+        w.signal(&phone, -95);
+        w.clock.advance(TimeDelta::hours(-1));
+        w.run(10).await;
+        assert_eq!(w.state(&user), UserState::Away);
+        let visits = w.visits(&user);
+        assert_eq!(visits.len(), 1);
+        let (entered, left, status) = visits[0];
+        assert_eq!(status, VisitStatus::Interrupted);
+        assert!(entered <= left.unwrap() && left.unwrap() <= set_back_at);
+    }
+}
+
+#[tokio::test]
+async fn a_small_clock_correction_changes_nothing() {
+    let mut w = World::new();
+    let (user, _, _) = w.register("Ana").await;
+    w.run(20).await;
+    w.clock.advance(TimeDelta::seconds(-4));
+    w.run(10).await;
+    assert_eq!(w.visits(&user).len(), 1);
+    assert_eq!(w.visits(&user)[0].2, VisitStatus::HereNow);
+}
+
 #[test]
 fn stored_times_are_utc_with_milliseconds() {
     assert_eq!(format_time(start()), "2027-01-15T08:00:00.000Z");

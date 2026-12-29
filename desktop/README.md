@@ -27,8 +27,11 @@ names appear only in `branding.json` is already in place.
 - The same frame within 100 ms counts once, whatever its RSSI. On macOS most
   advertisements are reported twice, which would otherwise let two readings
   pass for three or more.
-- A sighting more than 10 s old is ignored: it waited in a queue, for example
-  through a sleep.
+- A sighting more than 10 s from the present is ignored: it waited in a queue,
+  for example through a sleep or a clock change.
+- A clock set back more than 5 s interrupts scanning (added to spec section 9
+  by the project owner's decision). The visit ends at `last_alive_at`, which is
+  saved with every entry, so it never ends before it began.
 - `cargo test --release` does not compile, because the simulator exists only in
   debug builds. Use `cargo test`.
 - `last_alive_at` is saved with every `enter` and `leave` as well as every
@@ -40,20 +43,19 @@ names appear only in `branding.json` is already in place.
   connecting is still milestone 5.
 - The scanner now depends on the app crate for `protocol`.
 
-### Known problem: slow to mark someone present
+### Smoothing window: 7 s
 
-The S24 is heard in bursts about 6 s apart, longer than the 5 s smoothing
-window, which cancels a pending entry. Replaying the logs with strong signal,
-with listening started at 624 different moments:
+The project owner changed it from 5 s on 2026-12-30, in spec section 9. The
+S24 is heard in bursts about 6 s apart, which kept cancelling pending entries.
+Replaying the strong-signal logs, with listening started at 624 moments:
 
-| Smoothing window | Time to "present": median | 9 in 10 within | Worst |
+| Window | Time to "present": median | 9 in 10 within | Worst |
 |---|---|---|---|
-| 5 s (spec) | 13 s | 32 s | 81 s |
+| 5 s | 13 s | 32 s | 81 s |
 | 7 s | 9 s | 12 s | 64 s |
 | 10 s | 9 s | 12 s | 64 s |
 
-The window stays at 5 s until the project owner decides. Entry time is still
-dated from the start of the successful period, so visits also start late.
+These are replays of one phone on one Mac, not a live test.
 
 **Milestone 0 status: not passed. The long locked-phone run was dropped by the
 project owner on 2026-12-30**, as this is a small prototype. It is unknown

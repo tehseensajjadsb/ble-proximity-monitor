@@ -25,13 +25,16 @@ use crate::transport::{Handle, Sighting};
 const REGISTRATION_TIME: TimeDelta = TimeDelta::seconds(120);
 /// A wall clock jump longer than this between ticks means the computer slept.
 const SLEEP_JUMP: TimeDelta = TimeDelta::seconds(15);
+/// A wall clock set back further than this also interrupts scanning.
+const BACKWARD_JUMP: TimeDelta = TimeDelta::seconds(5);
 /// How often `last_alive_at` and `last_seen_at` are saved.
 const SAVE_EVERY: TimeDelta = TimeDelta::seconds(10);
 const SEEN_AGAIN_AFTER: TimeDelta = TimeDelta::minutes(10);
 /// macOS reports one advertisement twice, a few milliseconds apart. The phone
 /// sends one every 250 ms, so anything this close is a repeat.
 const REPEAT: TimeDelta = TimeDelta::milliseconds(100);
-/// A sighting this old waited in a queue, for example through a sleep.
+/// A sighting this far from the present waited in a queue, for example through
+/// a sleep or a clock change.
 const STALE: TimeDelta = TimeDelta::seconds(10);
 
 const LAST_ALIVE: &str = "last_alive_at";
@@ -195,7 +198,7 @@ impl<C: Clock> Engine<C> {
 
     /// Quit, Bluetooth off or an adapter error.
     pub fn scanning_stopped(&mut self) -> Result<()> {
-        self.check_sleep()?;
+        self.check_clock()?;
         if !self.scanning {
             return Ok(());
         }
@@ -210,7 +213,7 @@ impl<C: Clock> Engine<C> {
 
     /// Call once a second.
     pub fn tick(&mut self) -> Result<Vec<Action>> {
-        self.check_sleep()?;
+        self.check_clock()?;
         let now = self.clock.now();
         self.last_tick = now;
         self.expire_registration()?;
@@ -238,9 +241,9 @@ impl<C: Clock> Engine<C> {
     }
 
     pub fn sighting(&mut self, sighting: &Sighting) -> Result<Vec<Action>> {
-        self.check_sleep()?;
+        self.check_clock()?;
         self.expire_registration()?;
-        if !self.scanning || self.clock.now() - sighting.at > STALE {
+        if !self.scanning || (self.clock.now() - sighting.at).abs() > STALE {
             return Ok(std::mem::take(&mut self.actions));
         }
         let device_id = to_hex(&sighting.frame.device_id);
@@ -412,7 +415,7 @@ impl<C: Clock> Engine<C> {
 
     /// "Block now": blacklists the user's current ID, for a lost phone.
     pub fn block(&mut self, user_id: &str) -> Result<()> {
-        self.check_sleep()?;
+        self.check_clock()?;
         let device = self
             .store
             .live_device(user_id)?
@@ -456,10 +459,13 @@ impl<C: Clock> Engine<C> {
         Ok(rows)
     }
 
-    /// Writes `scan_stopped` and `scan_started` around a sleep.
-    fn check_sleep(&mut self) -> Result<()> {
+    /// Writes `scan_stopped` and `scan_started` around a sleep, or around the
+    /// clock being set back.
+    fn check_clock(&mut self) -> Result<()> {
         let now = self.clock.now();
-        if !self.scanning || now - self.last_tick <= SLEEP_JUMP {
+        let passed = now - self.last_tick;
+        let set_back = passed < -BACKWARD_JUMP;
+        if !self.scanning || (passed <= SLEEP_JUMP && !set_back) {
             return Ok(());
         }
         let alive = self
@@ -476,7 +482,16 @@ impl<C: Clock> Engine<C> {
         })?;
         self.last_tick = now;
         self.alive_saved = now;
-        self.everyone_away();
+        if set_back {
+            // Everything timed in memory now lies in the future.
+            self.devices.clear();
+            self.deliveries = Deliveries::default();
+            if let Some(registration) = &mut self.registration {
+                registration.expires_at = registration.expires_at.min(now + REGISTRATION_TIME);
+            }
+        } else {
+            self.everyone_away();
+        }
         Ok(())
     }
 
