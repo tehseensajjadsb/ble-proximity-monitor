@@ -71,7 +71,7 @@ Do not build these:
 |---|---|
 | Shell | Tauri 2 |
 | Core | Rust, async with Tokio |
-| Bluetooth | `btleplug` (0.12 or later) |
+| Bluetooth | `btleplug` (0.12 or later). On Windows, scanning uses Windows' own advertisement watcher, because `btleplug` reports a phone's service UUID there only once |
 | Database | SQLite through `rusqlite` with the `bundled` feature |
 | Frontend | Svelte with TypeScript |
 
@@ -183,7 +183,7 @@ Bluetooth transport  -->  Sighting  -->  Engine  -->  Database
 |---|---|
 | `protocol` | Encode and decode frames, QR payloads and status values. No I/O. |
 | `transport` | A trait that emits sightings and adapter state, and sends a status to a phone |
-| `transport::ble` | The real implementation, using `btleplug` |
+| `transport::ble` | The real implementation, using `btleplug`; on Windows it scans with the `windows` crate |
 | `transport::sim` | A simulated implementation for tests and UI work |
 | `engine` | Registration, presence, conflicts and blacklist. No Bluetooth or UI code. |
 | `store` | SQLite access and migrations |
