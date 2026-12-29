@@ -22,7 +22,6 @@ import android.os.IBinder
 import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
-import dev.proximity.phone.protocol.IdentityFrame
 import dev.proximity.phone.protocol.StatusWrite
 import dev.proximity.phone.state.EventLog
 import dev.proximity.phone.state.StateStore
@@ -45,6 +44,7 @@ class BroadcastService : Service(), StatusGattServer.Listener {
     private val advertiser = Advertiser(handler, ::onAdvertisingStarted, ::onAdvertisingFailed)
     private var gattServer: StatusGattServer? = null
     private var gattReady = false
+    private var onAirId: String? = null
 
     private val retry = Runnable {
         if (gattReady) startAdvertising() else openBluetooth()
@@ -142,27 +142,26 @@ class BroadcastService : Service(), StatusGattServer.Listener {
             alert(dev.proximity.phone.R.string.state_unreadable)
             return stop(BroadcastState.STOPPED)
         }
+        val state = store.state.value
         if (intent?.action == ACTION_START) {
             log("start requested")
-            val saved = store.update {
-                if (it.deviceId == null) {
-                    it.registered(FeasibilityIdentity.DEVICE_ID, utcNow())
-                } else {
-                    it.copy(broadcastEnabled = true)
-                }
+            // A start from the UI must reach the foreground, even if it then stops at once.
+            if (!enterForegroundOrAlert()) return stop(BroadcastState.REFUSED)
+            if (state.deviceId == null) return stop(BroadcastState.STOPPED)
+            if (!store.update { it.copy(broadcastEnabled = true) }) {
+                log("could not save the state; a restart will not resume broadcasting")
             }
-            if (!saved) log("could not save the state; a restart will not resume broadcasting")
         } else {
             log("restarted by the system")
-            val state = store.state.value
             if (!state.broadcastEnabled || state.deviceId == null) return stop(BroadcastState.STOPPED)
-        }
-        if (!enterForeground()) {
-            // broadcastEnabled stays true: the user did not ask for this.
-            alert(dev.proximity.phone.R.string.broadcast_refused)
-            return stop(BroadcastState.REFUSED)
+            if (!enterForegroundOrAlert()) return stop(BroadcastState.REFUSED)
         }
         getSystemService(NotificationManager::class.java).cancel(ALERT_ID)
+        // A new ID replaces the whole session, so nothing meant for the old one can arrive.
+        if (gattServer != null && onAirId != store.state.value.deviceId) {
+            log("the device ID changed")
+            closeBluetooth()
+        }
         if (gattServer == null) openBluetooth()
         return START_STICKY
     }
@@ -185,6 +184,13 @@ class BroadcastService : Service(), StatusGattServer.Listener {
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
         return START_NOT_STICKY
+    }
+
+    private fun enterForegroundOrAlert(): Boolean {
+        if (enterForeground()) return true
+        // broadcastEnabled stays true: the user did not ask for this.
+        alert(dev.proximity.phone.R.string.broadcast_refused)
+        return false
     }
 
     private fun enterForeground(): Boolean = try {
@@ -242,6 +248,7 @@ class BroadcastService : Service(), StatusGattServer.Listener {
         }
         setState(BroadcastState.STARTING)
         stayAwake(SERVICE_ADDED_TIMEOUT_MILLIS)
+        onAirId = store?.state?.value?.deviceId
         val server = StatusGattServer(this, handler, this)
         gattServer = server
         handler.postDelayed(serviceAddedTimeout, SERVICE_ADDED_TIMEOUT_MILLIS)
@@ -286,7 +293,7 @@ class BroadcastService : Service(), StatusGattServer.Listener {
             scheduleRetry()
             return
         }
-        val frame = IdentityFrame.encode(FeasibilityIdentity.DEVICE_ID, FeasibilityIdentity.INSTANCE_ID)
+        val frame = store?.state?.value?.frame() ?: return
         stayAwake(2 * Handover.START_TIMEOUT_MILLIS)
         try {
             advertiser.start(bleAdvertiser, frame)

@@ -1,8 +1,8 @@
 # Phone app
 
-Milestones 1 (`protocol` and `state`) and 2 (scan and status screens) are done.
-Registration is not: a scanned code is read and shown but not saved, and the
-app still broadcasts a fixed test ID.
+Milestones 1 (`protocol` and `state`), 2 (scan and status screens) and 3
+(registration with the service) are done. Restart after a reboot or update is
+milestone 4 and is not built.
 
 **Milestone 0 status: not passed.** On 2026-12-30 the project owner dropped the
 long locked-phone test and moved on. Only short runs have been made on a Galaxy
@@ -96,63 +96,36 @@ scanner logs:
   `Device not found` and never reached the phone's log.
 - The `room` distance was not marked.
 
-## Milestone 0 hardware test (Galaxy S24)
+## Registering
 
-### Prepare the phone
+The app opens on the scanner until it has an ID. Scan a QR code containing, for
+example:
 
-1. Enable Developer options and USB debugging, connect it to the Mac, then:
+```json
+{"v":1,"id":"7f3c9a524b1e"}
+```
 
-   ```sh
-   cd mobile
-   adb install -r app/build/outputs/apk/debug/app-debug.apk
-   ```
+It then broadcasts that ID with this install's own random instance ID, and shows
+"Waiting for confirmation" until the desktop writes `active`. **Scan new code**
+replaces the ID after asking.
 
-2. Set the battery options by hand (the app does not ask yet). Menu names vary a
-   little between One UI versions.
-   - Settings > Apps > Beacon > Battery > **Unrestricted**
-   - Settings > Battery > Background usage limits > **Never sleeping apps**, add
-     Beacon. If it is not offered there, check that it is Unrestricted and carry
-     on. To confirm, `adb shell dumpsys deviceidle whitelist` should list
-     `dev.proximity.phone`.
-3. Open Beacon, tap **Start** and allow both prompts.
+To install and to read the phone's log:
 
-   Expected: "Waiting for confirmation" and "Broadcasting is on", and a
-   notification.
+```sh
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+adb exec-out run-as dev.proximity.phone cat no_backup/events.log > phone-events.log
+```
 
-### Run it
-
-Follow "Milestone 0 hardware test" in `desktop/README.md` (run A, then run B)
-with the desktop scanner.
-
-| Spec check | Expected |
-|---|---|
-| Locked for 3 hours, within range | Run B: `gaps of 60 s or more: 0` |
-| Status written while locked | `written and acknowledged`, and a `status write ... locked=true` line on the phone |
-| Advertised UUID | `e707f56e-117f-3c9a-524b-1ea1b2c3d400`. The scanner prints device `7f3c9a524b1e`, instance `a1b2c3d4`; a tool such as nRF Connect shows the whole UUID. |
-| Broadcasting after a connection ends | The scanner reports a first sighting after each status write |
-
-After a `replaced` write the phone shows "No longer registered" and keeps
-broadcasting. That is correct.
-
-### Send back
-
-- `run-a.log` and `run-b.log` from the Mac
-- The phone's log:
-
-  ```sh
-  adb exec-out run-as dev.proximity.phone cat no_backup/events.log > phone-events.log
-  ```
-
-- The One UI and Android versions, and anything you touched during run B
-
-Uninstall the test build when milestone 0 is finished. It stores the test device
-ID as if it had been registered.
+For reliable broadcasting on Samsung phones, set Settings > Apps > Beacon >
+Battery > **Unrestricted**. The app does not ask for this yet.
 
 ## Testing without the desktop app
 
 Use nRF Connect on a second device (not this phone):
 
-1. Scan and look for the service UUID above.
+1. Scan and look for the phone's service UUID. It is `e707f56e-11`, the 12
+   digits of the device ID, the 8 digits of the instance ID, then `00`, with
+   hyphens in the usual UUID positions.
 2. Connect, open service `bd849a75-c99f-4a29-93ce-c2c4a7da3490`, and write (with
    response) to `08c26f35-1c06-446c-b461-0c3fe8ad2e3c`: `0101` active, `0102`
    conflict, `0103` replaced.
@@ -169,8 +142,11 @@ including this README, still has to be edited by hand.
 
 ## Notes and decisions
 
-- `service/FeasibilityIdentity.kt` supplies the first test vector. It goes away
-  when registration exists. `state.json` still gets its own random instance ID.
+- Scanning a code while broadcasting closes and reopens the Bluetooth session, so
+  nothing sent for the old ID can apply to the new one.
+- A new code replaces the old one even if it carries the same ID.
+- If a required permission is refused after scanning, the new ID stays saved and
+  Start asks again.
 - Advertising uses `startAdvertisingSet` in legacy mode, approved by the project
   owner, so that the app is told if Android turns it off. Section 8's table
   names the older call's constants; the equivalents are a 250 ms interval for

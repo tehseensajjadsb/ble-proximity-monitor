@@ -6,6 +6,8 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
@@ -28,6 +30,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import dev.proximity.phone.R
 import dev.proximity.phone.state.StateStore
+import dev.proximity.phone.state.utcNow
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -57,28 +60,79 @@ private fun App() {
         return
     }
     var scanning by rememberSaveable { mutableStateOf(store.state.value.deviceId == null) }
-    var scannedId by rememberSaveable { mutableStateOf<String?>(null) }
+    var toReplace by rememberSaveable { mutableStateOf<String?>(null) }
+    var explaining by rememberSaveable { mutableStateOf(false) }
+    var saveFailed by rememberSaveable { mutableStateOf(false) }
+    var refused by rememberSaveable { mutableStateOf(false) }
+    val start = rememberStarter { refused = it }
+
+    fun register(deviceId: String) {
+        if (!store.update { it.registered(deviceId, utcNow()) }) {
+            saveFailed = true
+        } else if (context.missingPermissions().isEmpty()) {
+            start()
+        } else {
+            explaining = true
+        }
+    }
 
     if (scanning) {
         BackHandler { scanning = false }
         ScanScreen(
             onScanned = {
-                scannedId = it
                 scanning = false
+                if (store.state.value.deviceId == null) register(it) else toReplace = it
             },
             onCancel = { scanning = false },
         )
     } else {
-        StatusRoute(store, onScan = { scanning = true })
+        StatusRoute(
+            store = store,
+            refused = refused,
+            onStart = start,
+            onScan = { scanning = true },
+        )
     }
 
-    // Milestone 2 stops here: saving a scanned ID is milestone 3.
-    scannedId?.let { id ->
+    toReplace?.let { deviceId ->
         AlertDialog(
-            onDismissRequest = { scannedId = null },
-            text = { Text(stringResource(R.string.scan_not_saved, id)) },
+            onDismissRequest = { toReplace = null },
+            title = { Text(stringResource(R.string.replace_title)) },
+            text = { Text(stringResource(R.string.replace_message)) },
             confirmButton = {
-                TextButton(onClick = { scannedId = null }) { Text(stringResource(R.string.ok)) }
+                TextButton(onClick = {
+                    toReplace = null
+                    register(deviceId)
+                }) { Text(stringResource(R.string.replace_confirm)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { toReplace = null }) { Text(stringResource(R.string.cancel)) }
+            },
+        )
+    }
+    if (explaining) {
+        AlertDialog(
+            onDismissRequest = { explaining = false },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(stringResource(R.string.explain_bluetooth, stringResource(R.string.counterpart_name)))
+                    Text(stringResource(R.string.explain_notifications))
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    explaining = false
+                    start()
+                }) { Text(stringResource(R.string.continue_button)) }
+            },
+        )
+    }
+    if (saveFailed) {
+        AlertDialog(
+            onDismissRequest = { saveFailed = false },
+            text = { Text(stringResource(R.string.register_not_saved)) },
+            confirmButton = {
+                TextButton(onClick = { saveFailed = false }) { Text(stringResource(R.string.ok)) }
             },
         )
     }

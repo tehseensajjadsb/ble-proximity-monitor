@@ -3,9 +3,11 @@ package dev.proximity.phone.state
 import dev.proximity.phone.protocol.MasterStatus
 import java.io.FileNotFoundException
 import java.io.IOException
+import java.time.Instant
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class StateStoreTest {
@@ -53,6 +55,27 @@ class StateStoreTest {
         val before = store.state.value
         store.update { it.withStatus(MasterStatus.ACTIVE, "t1") }
         assertEquals(before, store.state.value)
+    }
+
+    @Test
+    fun theFrameCarriesTheStoredIds() {
+        val unregistered = StoredState(instanceId = "0badf00d")
+        assertEquals(null, unregistered.frame())
+        assertEquals(
+            "e707f56e-117f-3c9a-524b-1e0badf00d00",
+            unregistered.registered("7f3c9a524b1e", "t").frame().toString(),
+        )
+    }
+
+    @Test
+    fun confirmationIsOverdueOnlyAfterTwoMinutesOfWaiting() {
+        val waiting = StoredState(instanceId = "0badf00d")
+            .registered("7f3c9a524b1e", "2026-12-29T17:48:00.000Z")
+        val at = { time: String -> Instant.parse("2026-12-29T${time}Z") }
+        assertFalse(waiting.isConfirmationOverdue(at("17:50:00.000")))
+        assertTrue(waiting.isConfirmationOverdue(at("17:50:00.001")))
+        val confirmed = waiting.withStatus(MasterStatus.ACTIVE, "2026-12-29T17:48:04.000Z")
+        assertFalse(confirmed.isConfirmationOverdue(at("18:00:00.000")))
     }
 
     @Test

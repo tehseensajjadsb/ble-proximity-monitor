@@ -45,10 +45,11 @@ data class StatusUi(
     val status: Status,
     val broadcast: BroadcastState,
     val statusAt: String?,
-    val deviceId: String,
+    val deviceId: String?,
     val instanceId: String,
     val conditions: Conditions = Conditions(),
     val permissionDenied: Boolean = false,
+    val confirmationOverdue: Boolean = false,
 )
 
 private val startable =
@@ -72,9 +73,8 @@ fun StatusScreen(
     ) {
         Text(stringResource(R.string.app_name), style = MaterialTheme.typography.headlineMedium)
         Text(stringResource(R.string.disclosure))
-        Text(stringResource(R.string.test_build), style = MaterialTheme.typography.bodySmall)
 
-        StatusCard(ui.status, ui.statusAt)
+        StatusCard(ui.status, ui.statusAt, ui.confirmationOverdue)
         Warnings(ui.conditions)
 
         Text(stringResource(broadcastText(ui.broadcast)), style = MaterialTheme.typography.titleMedium)
@@ -85,7 +85,8 @@ fun StatusScreen(
             if (ui.conditions.notificationPermissionMissing) {
                 Text(stringResource(R.string.explain_notifications))
             }
-            Button(onClick = onStart) { Text(stringResource(R.string.start)) }
+            // Before registration there is nothing to broadcast.
+            Button(onClick = onStart, enabled = ui.deviceId != null) { Text(stringResource(R.string.start)) }
         } else {
             Button(onClick = onStop) { Text(stringResource(R.string.stop)) }
         }
@@ -96,7 +97,7 @@ fun StatusScreen(
 
         OutlinedButton(onClick = onScan) { Text(stringResource(R.string.scan_new_code)) }
         Text(
-            stringResource(R.string.identifiers, ui.deviceId, ui.instanceId),
+            stringResource(R.string.identifiers, ui.deviceId ?: "\u2013", ui.instanceId),
             style = MaterialTheme.typography.bodySmall,
         )
     }
@@ -104,7 +105,7 @@ fun StatusScreen(
 
 /** Problems that need action stand out by icon and text, not only by colour. */
 @Composable
-private fun StatusCard(status: Status, statusAt: String?) {
+private fun StatusCard(status: Status, statusAt: String?, confirmationOverdue: Boolean) {
     val needsAttention = status == Status.CONFLICT || status == Status.REPLACED
     val colours = MaterialTheme.colorScheme
     Card(
@@ -122,6 +123,7 @@ private fun StatusCard(status: Status, statusAt: String?) {
                 Text(stringResource(statusTitle(status)), style = MaterialTheme.typography.titleLarge)
             }
             Text(stringResource(statusMessage(status)))
+            if (confirmationOverdue) Text(stringResource(R.string.confirmation_overdue))
             // The time is shown so that an old status is not read as a live one.
             statusAt?.let {
                 Text(
@@ -175,7 +177,7 @@ private fun StatusScreenPreview(@PreviewParameter(Statuses::class) status: Statu
                     statusAt = "2026-12-29T17:48:04.000Z".takeUnless {
                         status == Status.UNREGISTERED || status == Status.WAITING
                     },
-                    deviceId = "7f3c9a524b1e",
+                    deviceId = "7f3c9a524b1e".takeUnless { status == Status.UNREGISTERED },
                     instanceId = "a1b2c3d4",
                     conditions = Conditions(batteryOptimised = status == Status.WAITING),
                 ),

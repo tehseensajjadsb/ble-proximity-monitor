@@ -2,6 +2,9 @@ package dev.proximity.phone.state
 
 import dev.proximity.phone.protocol.IdentityFrame
 import dev.proximity.phone.protocol.MasterStatus
+import java.time.Duration
+import java.time.Instant
+import java.util.UUID
 import org.json.JSONException
 import org.json.JSONObject
 
@@ -45,6 +48,15 @@ data class StoredState(
         return copy(status = next, statusAt = now)
     }
 
+    /** The identity frame to broadcast, or null before registration. */
+    fun frame(): UUID? = deviceId?.let { IdentityFrame.encode(it, instanceId) }
+
+    /** True once the master has had longer than its code is valid and has not confirmed. */
+    fun isConfirmationOverdue(now: Instant): Boolean =
+        status == Status.WAITING &&
+            registeredAt != null &&
+            Duration.between(Instant.parse(registeredAt), now) > CONFIRMATION_TIME
+
     fun toJson(): String = JSONObject()
         .put("instanceId", instanceId)
         .put("deviceId", deviceId ?: JSONObject.NULL)
@@ -55,6 +67,9 @@ data class StoredState(
         .toString()
 
     companion object {
+        /** Section 7: the master's QR code is valid for 2 minutes. */
+        private val CONFIRMATION_TIME: Duration = Duration.ofMinutes(2)
+
         /** Throws if the text is not a state file this app wrote. */
         fun fromJson(text: String): StoredState {
             val json = JSONObject(text)

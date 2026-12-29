@@ -1,7 +1,6 @@
 <resources>
     <string name="channel_name">Broadcasting</string>
     <string name="disclosure">This app lets a laptop log when this phone is nearby.</string>
-    <string name="test_build">Feasibility test build. It broadcasts a fixed test ID.</string>
 
     <string name="status_unregistered_title">Not registered</string>
     <string name="status_unregistered_message">Scan the code shown on your laptop.</string>
@@ -37,7 +36,6 @@
     <string name="scan_instruction">Open %1$s on your laptop and scan its QR code.</string>
     <string name="scan_new_code">Scan new code</string>
     <string name="scan_invalid">That is not a code from %1$s.</string>
-    <string name="scan_not_saved">Code read: device ID %1$s. This build does not save it yet.</string>
     <string name="explain_camera">The camera permission lets this phone read the QR code shown by %1$s.</string>
     <string name="allow_camera">Allow camera</string>
     <string name="camera_denied">Camera permission was not given. Allow it in the system settings.</string>
@@ -49,4 +47,11 @@
     <string name="warning_bluetooth_permission">The Nearby devices permission is missing.</string>
     <string name="warning_notification_permission">Notifications are not allowed, so no broadcasting notice is shown.</string>
     <string name="warning_battery">Battery optimisation is on for this app, so broadcasting may be interrupted.</string>
+
+    <string name="confirmation_overdue">Not confirmed yet. Keep the phone near the laptop, or scan a new code.</string>
+    <string name="replace_title">Replace this phone\'s ID?</string>
+    <string name="replace_message">This phone already has an ID. It will broadcast the new one instead.</string>
+    <string name="replace_confirm">Replace</string>
+    <string name="continue_button">Continue</string>
+    <string name="register_not_saved">The new code could not be saved. Scan it again.</string>
 </resources>
