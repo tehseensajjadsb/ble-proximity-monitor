@@ -3,7 +3,7 @@
 Only milestone 0 exists so far: a command-line scanner in `feasibility/` that
 tests whether the Mac can reliably hear the phone. The app itself is not built.
 
-**Milestone 0 status: not passed.** The 3-hour locked-phone run has not finished.
+**Milestone 0 status: not passed.** The locked-phone run has not finished.
 
 ## Progress on 2026-12-29 (Galaxy S24 and M2 Mac)
 
@@ -14,7 +14,7 @@ tests whether the Mac can reliably hear the phone. The app itself is not built.
 | RSSI at 1 m | Median -69 and -72 dBm (two runs) |
 | RSSI across the room | Median -73 dBm |
 | RSSI in the next room | Median -87 dBm |
-| Locked for 3 hours | Run B started 18:46 UTC; result not yet known |
+| Locked for 1 hour | Not yet run on the current builds |
 
 Open items:
 
@@ -57,8 +57,8 @@ It prints every valid frame and writes the same lines to a log file
 | `quit` or Ctrl-C | Prints the summary and stops |
 
 The summary ends with a `GAP CHECK` line for each phone. It covers only the
-3-hour gap requirement, not the rest of milestone 0: `met`, `NOT met`, `not
-shown` (shorter than 180 min), or `run not valid` (the Mac slept, or two
+1-hour gap requirement, not the rest of milestone 0: `met`, `NOT met`, `not
+shown` (shorter than 60 min), or `run not valid` (the Mac slept, or two
 transmitters sent the same ID).
 
 The frames scroll quickly. Just type the command and press Return.
@@ -94,7 +94,9 @@ signal strength, but not that the phone app receives a status.
    `first sighting after the status write: N s`.
 6. Type `quit`. Check that the phone's log shows four writes with matching times.
 
-### Run B: 3 hours locked
+### Run B: 1 hour locked
+
+The specs say 3 hours. The project owner reduced this to 1 hour on 2026-12-30.
 
 Do this as a separate run so that moving around in run A does not affect it.
 
@@ -107,19 +109,13 @@ any device. It would fill the phone's gaps.
 3. On the Mac (`caffeinate` stops it sleeping):
 
    ```sh
-   caffeinate -i -s ./target/release/proximity-feasibility --device 7f3c9a524b1e --log run-b.log
+   (sleep 3900; echo replaced; sleep 30; echo quit) | caffeinate -i -s ./target/release/proximity-feasibility --device 7f3c9a524b1e --log run-b.log
    ```
 
-4. Leave both alone for at least 3 hours 5 minutes.
-5. Without unlocking or moving the phone, type `replaced`, wait for the result,
-   then `quit`. This checks a write after a long lock.
+4. Leave both alone. After 65 minutes the command writes `replaced` (a write
+   after a long lock), prints the summary and stops.
 
 Expected: `GAP CHECK ...: met`, and `scan stopped` as the last line.
-
-The run started on 2026-12-29 at 18:46 UTC uses an earlier build with no `GAP
-CHECK` line. For that run, check by hand: `observed` at least 180 min, `gaps of
-60 s or more: 0`, no `asleep` warning, `scan stopped` at the end, and no other
-device broadcasting the test ID.
 
 ### Send back
 

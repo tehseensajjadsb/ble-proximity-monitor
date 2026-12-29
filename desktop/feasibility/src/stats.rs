@@ -21,8 +21,9 @@ impl Stamp {
     }
 }
 
-/// How long the milestone 0 run has to last.
-pub const REQUIRED_RUN: TimeDelta = TimeDelta::minutes(180);
+/// How long the milestone 0 run has to last. The specs say 3 hours; the project
+/// owner reduced it to 1 hour on 2026-12-30.
+pub const REQUIRED_RUN: TimeDelta = TimeDelta::minutes(60);
 
 /// What one run says about the gap requirement, and nothing else.
 #[derive(Debug, PartialEq, Eq)]
@@ -221,17 +222,14 @@ mod tests {
     #[test]
     fn gap_check_needs_a_long_clean_run() {
         let mut track = Track::new(at(0));
-        for t in 1..=360 {
+        for t in 1..=120 {
             track.sighting(at(t * 30));
         }
-        let full = track.summary(at(10_800));
+        let full = track.summary(at(3_600));
         assert_eq!(gap_check(&full, 0, 0), GapCheck::Met);
         assert_eq!(gap_check(&full, 1, 0), GapCheck::Invalid);
         assert_eq!(gap_check(&full, 0, 1), GapCheck::Invalid);
-        assert_eq!(
-            gap_check(&track.summary(at(10_860)), 0, 0),
-            GapCheck::NotMet
-        );
+        assert_eq!(gap_check(&track.summary(at(3_660)), 0, 0), GapCheck::NotMet);
         let short = Track::new(at(0)).summary(at(30));
         assert_eq!(gap_check(&short, 0, 0), GapCheck::TooShort);
     }

@@ -215,7 +215,7 @@ impl Scanner {
             let verdict = match gap_check(&s, self.sleeps, phone.sources.returns) {
                 GapCheck::Met => "met",
                 GapCheck::NotMet => "NOT met",
-                GapCheck::TooShort => "not shown, the run is shorter than 180 min",
+                GapCheck::TooShort => "not shown, the run is shorter than 60 min",
                 GapCheck::Invalid => "run not valid, repeat it",
             };
             log.line(now, &format!("GAP CHECK {}: {verdict}", name(key)));
