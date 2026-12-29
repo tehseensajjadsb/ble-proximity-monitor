@@ -4,8 +4,8 @@ Only milestone 0 exists so far: a test build with the real broadcast service
 that sends a fixed test ID. There is no QR scanning or registration yet.
 
 **Milestone 0 status: not passed.** One short run has been made on a Galaxy S24
-(see below). The 3-hour test is still to do, and no write has yet been tested
-with the current version while the phone is locked.
+(see below). The 3-hour test is still to do, and the current version's
+locked writes are recorded below.
 
 This is a prototype with no authentication. It is not a secure system and is not
 proof of attendance.
@@ -60,9 +60,13 @@ it (run A2) logged all four statuses, including `conflict`, with `locked=true`.
 
 On version 0.0.3-m0 (commit `310d630`), a 1-minute run on the S24 (run A3):
 longest gap 7.9 s, and four status writes were logged, all with the screen on.
-A 3-hour run of this version started on 2026-12-29 at 19:09 UTC; its result is
-not yet known. A run without failures does not exercise the wake lock or the
-retry code.
+A 3-hour run of this version was stopped after about 8.5 minutes, when the
+advertising code changed, so it shows nothing about a long run.
+
+On version 0.0.4-m0 (commit `4673674`, run A4), all four statuses were written
+and logged with the phone locked. The owner has since shortened the long run to
+1 hour; its result is not yet recorded here, and spec section 11 still says 3
+hours. A run without failures does not exercise the wake lock or the retry code.
 
 ## What has been checked without hardware
 
