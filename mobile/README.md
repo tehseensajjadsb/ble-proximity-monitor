@@ -106,8 +106,8 @@ after Stop and a reboot, a locked status write showing in
 the notification, reinstalling, and renaming the app. The Samsung "Never
 sleeping apps" button has not been tapped on the phone.
 
-Postponed by the project owner on 2026-12-30: the two-phone test and the
-duplicate ID checks (item 11).
+Postponed by the project owner on 2026-12-30: every check listed above, the
+two-phone test and the duplicate ID checks (item 11).
 
 ## First test with the real desktop app
 
