@@ -70,6 +70,17 @@ class HandoverTest {
     }
 
     @Test
+    fun reportsWhetherAnythingMayStillBeOnAir() {
+        assertEquals(false, handover.isActive)
+        startOne()
+        handover.start()
+        answer(1, 4)
+        assertEquals(true, handover.isActive)
+        handover.stop()
+        assertEquals(false, handover.isActive)
+    }
+
+    @Test
     fun silenceIsAFailureAndALateAnswerIsIgnored() {
         handover.start()
         timeout!!.run()

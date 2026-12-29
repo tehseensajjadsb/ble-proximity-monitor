@@ -76,7 +76,17 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun TestScreen() {
     val context = LocalContext.current
-    val store = remember { StateStore.get(context) }
+    val opened = remember { StateStore.get(context) }
+    if (opened == null) {
+        Text(stringResource(R.string.state_unreadable), Modifier.safeDrawingPadding().padding(20.dp))
+        return
+    }
+    TestScreen(opened)
+}
+
+@Composable
+private fun TestScreen(store: StateStore) {
+    val context = LocalContext.current
     val state by store.state.collectAsStateWithLifecycle()
     val broadcast by BroadcastState.current.collectAsStateWithLifecycle()
     var denied by rememberSaveable { mutableStateOf(false) }

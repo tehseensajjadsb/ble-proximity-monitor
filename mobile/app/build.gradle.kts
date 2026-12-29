@@ -13,8 +13,8 @@ android {
         applicationId = "dev.proximity.phone"
         minSdk = 26
         targetSdk = 37
-        versionCode = 1
-        versionName = "0.0.1-m0"
+        versionCode = 2
+        versionName = "0.0.2-m0"
     }
 
     buildFeatures {

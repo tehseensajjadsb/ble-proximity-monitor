@@ -53,7 +53,7 @@ After changing a dependency, update the lock file:
 The app never scans and asks for no location permission. `CAMERA`, boot restart
 and the battery exemption prompt belong to later milestones and are not declared.
 
-The S24 runs use the build of commit `3adc04c`. Later changes to restarting
+The S24 runs use the build of commit `3adc04c` (version 0.0.1-m0). Later changes to restarting
 advertising, storage and the log have been run only on the emulator.
 
 ## What has been checked without hardware

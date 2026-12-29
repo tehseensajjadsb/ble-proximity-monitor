@@ -45,7 +45,8 @@ class BroadcastService : Service(), StatusGattServer.Listener {
     }
     private val serviceAddedTimeout = Runnable { gattFailed("no onServiceAdded") }
 
-    private val store by lazy { StateStore.get(this) }
+    private val store: StateStore?
+        get() = StateStore.get(this)
     private val adapter: BluetoothAdapter?
         get() = getSystemService(BluetoothManager::class.java).adapter
 
@@ -87,6 +88,7 @@ class BroadcastService : Service(), StatusGattServer.Listener {
 
     override fun onCreate() {
         super.onCreate()
+        log("app version ${packageManager.getPackageInfo(packageName, 0).versionName}")
         getSystemService(NotificationManager::class.java).createNotificationChannel(
             NotificationChannel(
                 CHANNEL_ID,
@@ -113,13 +115,26 @@ class BroadcastService : Service(), StatusGattServer.Listener {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
             log("stopped by the user")
-            store.update { it.copy(broadcastEnabled = false) }
-            getSystemService(NotificationManager::class.java).cancel(ALERT_ID)
+            val disable = { store?.update { it.copy(broadcastEnabled = false) } == true }
+            if (disable() || disable()) {
+                getSystemService(NotificationManager::class.java).cancel(ALERT_ID)
+            } else {
+                log("could not save that broadcasting is stopped")
+                alert(dev.proximity.phone.R.string.stop_not_saved)
+            }
             return stop(BroadcastState.STOPPED)
         }
         if (!hasBluetoothPermissions()) {
             log("cannot start: Bluetooth permission missing")
             return stop(BroadcastState.NO_PERMISSION)
+        }
+        val store = store
+        if (store == null) {
+            log("cannot start: the saved state cannot be read")
+            // A start from the UI must reach the foreground before the service may stop.
+            enterForeground()
+            alert(dev.proximity.phone.R.string.state_unreadable)
+            return stop(BroadcastState.STOPPED)
         }
         if (intent?.action == ACTION_START) {
             log("start requested")
@@ -139,7 +154,7 @@ class BroadcastService : Service(), StatusGattServer.Listener {
         }
         if (!enterForeground()) {
             // broadcastEnabled stays true: the user did not ask for this.
-            alertNotRunning()
+            alert(dev.proximity.phone.R.string.broadcast_refused)
             return stop(BroadcastState.REFUSED)
         }
         getSystemService(NotificationManager::class.java).cancel(ALERT_ID)
@@ -185,10 +200,10 @@ class BroadcastService : Service(), StatusGattServer.Listener {
     }
 
     /** An ordinary notification, which outlives the service. Tapping it opens the app. */
-    private fun alertNotRunning() {
+    private fun alert(title: Int) {
         val alert = Notification.Builder(this, CHANNEL_ID)
             .setSmallIcon(dev.proximity.phone.R.drawable.ic_warning)
-            .setContentTitle(getString(dev.proximity.phone.R.string.broadcast_refused))
+            .setContentTitle(getString(title))
             .setContentIntent(openApp())
             .setAutoCancel(true)
             .build()
@@ -269,7 +284,7 @@ class BroadcastService : Service(), StatusGattServer.Listener {
             advertiser.start(bleAdvertiser, frame)
         } catch (e: RuntimeException) {
             log("startAdvertising threw ${e.javaClass.simpleName}")
-            setState(BroadcastState.RETRYING)
+            setState(stateAfterFailure(BroadcastState.RETRYING))
             scheduleRetry()
         }
     }
@@ -283,12 +298,16 @@ class BroadcastService : Service(), StatusGattServer.Listener {
     private fun onAdvertisingFailed(errorCode: Int) {
         log("advertising failed, code $errorCode")
         if (errorCode == android.bluetooth.le.AdvertiseCallback.ADVERTISE_FAILED_FEATURE_UNSUPPORTED) {
-            setState(BroadcastState.UNSUPPORTED)
+            setState(stateAfterFailure(BroadcastState.UNSUPPORTED))
         } else {
-            setState(BroadcastState.RETRYING)
+            setState(stateAfterFailure(BroadcastState.RETRYING))
             scheduleRetry()
         }
     }
+
+    /** An earlier advertisement may still be on air, and broadcasting must not look off then. */
+    private fun stateAfterFailure(failed: BroadcastState) =
+        if (advertiser.isActive) BroadcastState.ON else failed
 
     private fun scheduleRetry() {
         val delay = retries.nextDelayMillis()
@@ -302,7 +321,9 @@ class BroadcastService : Service(), StatusGattServer.Listener {
         val locked = getSystemService(KeyguardManager::class.java).isKeyguardLocked
         val screenOn = powerManager.isInteractive
         log("status write value=$hex length=${value.size} result=$write locked=$locked screenOn=$screenOn")
-        if (write !is StatusWrite.Accepted || store.state.value.deviceId == null) return true
+        if (write !is StatusWrite.Accepted) return true
+        val store = store ?: return false
+        if (store.state.value.deviceId == null) return true
         val status = when (write.status) {
             MasterStatus.ACTIVE -> Status.ACTIVE
             MasterStatus.CONFLICT -> Status.CONFLICT
@@ -334,7 +355,7 @@ class BroadcastService : Service(), StatusGattServer.Listener {
     }
 
     private fun notification(): Notification {
-        val status = store.state.value.status
+        val status = store?.state?.value?.status ?: Status.UNREGISTERED
         val needsAttention = status == Status.CONFLICT || status == Status.REPLACED
         return Notification.Builder(this, CHANNEL_ID)
             .setSmallIcon(

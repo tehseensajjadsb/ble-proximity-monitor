@@ -30,6 +30,9 @@ class Handover<H : Any>(
         onFailed(TIMED_OUT)
     }
 
+    /** True while an advertisement that did start has not been stopped. */
+    val isActive: Boolean get() = active != null
+
     /** Throws whatever [Radio.start] throws, leaving any running advertisement alone. */
     fun start() {
         dropPending()

@@ -56,9 +56,14 @@ class StateStore(private val file: StateFile) {
         @Volatile
         private var instance: StateStore? = null
 
-        fun get(context: Context): StateStore = instance ?: synchronized(this) {
-            instance ?: StateStore(AtomicStateFile(context.applicationContext.noBackupFilesDir))
-                .also { instance = it }
+        /** Null if the saved state cannot be read just now. The next call tries again. */
+        fun get(context: Context): StateStore? = instance ?: synchronized(this) {
+            instance ?: try {
+                StateStore(AtomicStateFile(context.applicationContext.noBackupFilesDir))
+                    .also { instance = it }
+            } catch (_: IOException) {
+                null
+            }
         }
     }
 }

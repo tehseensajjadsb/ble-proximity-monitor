@@ -68,6 +68,8 @@ class Advertiser(
 
     fun stop() = handover.stop()
 
+    val isActive: Boolean get() = handover.isActive
+
     private fun settings() = AdvertiseSettings.Builder()
         .setAdvertiseMode(AdvertiseSettings.ADVERTISE_MODE_BALANCED)
         .setTxPowerLevel(AdvertiseSettings.ADVERTISE_TX_POWER_MEDIUM)

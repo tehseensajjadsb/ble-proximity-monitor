@@ -32,4 +32,6 @@
     <string name="identifiers">Device ID %1$s\nInstance ID %2$s\n%3$s</string>
     <string name="share_log">Share log</string>
     <string name="broadcast_refused">Android stopped broadcasting. Open the app and tap Start.</string>
+    <string name="stop_not_saved">Stopped, but this could not be saved. Broadcasting may start again later.</string>
+    <string name="state_unreadable">The saved data cannot be read. Close the app and open it again.</string>
 </resources>
