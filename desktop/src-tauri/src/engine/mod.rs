@@ -211,8 +211,20 @@ impl<C: Clock> Engine<C> {
     pub fn scanning_stopped(&mut self) -> Result<()> {
         let clock = self.check_clock();
         if self.scanning {
+            // It only fails after a sleep or a clock change that it could not
+            // record, and then nothing is known since the last sign of life.
+            let at = match &clock {
+                Ok(()) => self.clock.now(),
+                Err(_) => self
+                    .store
+                    .app_state(LAST_ALIVE)
+                    .ok()
+                    .flatten()
+                    .and_then(|t| parse_time(&t).ok())
+                    .unwrap_or(self.last_tick),
+            };
             self.scanning = false;
-            self.pending_stop = Some(self.clock.now());
+            self.pending_stop = Some(at);
             self.everyone_away();
         }
         self.flush_stop()?;

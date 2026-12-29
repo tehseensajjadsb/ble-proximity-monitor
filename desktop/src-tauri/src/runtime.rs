@@ -225,6 +225,24 @@ mod tests {
     }
 
     #[test]
+    fn a_stop_after_an_unrecorded_sleep_leaves_the_sleep_out() {
+        let (mut runtime, clock, start) = world();
+        runtime.on_event(TransportEvent::ScanningStarted, start);
+        clock.advance(TimeDelta::seconds(12));
+        runtime.tick(clock.now());
+        clock.advance(TimeDelta::hours(1));
+        sql(&runtime, FAIL);
+        let off = TransportEvent::ScanningStopped(StopReason::BluetoothOff);
+        runtime.on_event(off, clock.now());
+        sql(&runtime, "DROP TRIGGER fail");
+        runtime.tick(clock.now());
+        assert_eq!(
+            scan_events(&runtime, start),
+            [("scan_started".into(), 0), ("scan_stopped".into(), 12)]
+        );
+    }
+
+    #[test]
     fn quitting_records_that_scanning_stopped_once() {
         let (mut runtime, clock, start) = world();
         runtime.on_event(TransportEvent::ScanningStarted, start);
