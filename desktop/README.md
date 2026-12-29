@@ -3,7 +3,28 @@
 Only milestone 0 exists so far: a command-line scanner in `feasibility/` that
 tests whether the Mac can reliably hear the phone. The app itself is not built.
 
-**Milestone 0 status: not passed.** No test with a real phone has been run.
+**Milestone 0 status: not passed.** The 3-hour locked-phone run has not finished.
+
+## Progress on 2026-12-29 (Galaxy S24 and M2 Mac)
+
+| Check | Result so far |
+|---|---|
+| Status written while locked | Four writes logged by the phone with `locked=true screenOn=false` |
+| Broadcasting after a connection ends | Heard again after each of those writes, in 0.1 to 3.9 s |
+| RSSI at 1 m | Median -69 and -72 dBm (two runs) |
+| RSSI across the room | Median -73 dBm |
+| RSSI in the next room | Median -87 dBm |
+| Locked for 3 hours | Run B started 18:46 UTC; result not yet known |
+
+Open items:
+
+- The 1 m readings are at or below the default `enter_rssi` of -70. Calibration
+  is put off until later.
+- Agent reviews are put off until later.
+- Most frames are logged twice, a few milliseconds apart. Cause not confirmed.
+  Milestone 1 must not let this count twice towards the 3 readings for `enter`.
+- A status write straight after another used to fail with `Device not found`.
+  Fixed, but not yet retried on the phone.
 
 ## Setup
 
