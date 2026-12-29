@@ -2,9 +2,13 @@
 
 Milestones 1 to 5 are built: the engine in `src-tauri/`, a window with the five
 screens in `src/`, the tray, handling of interruptions, and real Bluetooth
-scanning, registration and status writes. **Real Bluetooth has not yet been
-tested with a phone in this app.** `feasibility/` is the command-line scanner
-from milestone 0.
+scanning, registration and status writes. `feasibility/` is the command-line
+scanner from milestone 0.
+
+On 2026-12-30 the owner ran the phone test below (M2 Mac, Galaxy S24). The app's
+history shows the registration, two visits, the block, the blacklisted phone
+heard afterwards, and scanning stopping and starting again. It does not record
+whether status writes reached the phone.
 
 ## Running
 
