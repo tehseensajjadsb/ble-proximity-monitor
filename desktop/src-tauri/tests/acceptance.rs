@@ -205,10 +205,10 @@ async fn a_timed_out_registration_keeps_the_previous_phone() {
     w.run(1).await;
     assert_eq!(w.status(&new), None);
     assert_eq!(w.status(&old), Some(DeviceStatus::Active));
-    assert!(
-        w.actions
-            .contains(&Action::RegistrationExpired { user_id: user })
-    );
+    assert!(w.actions.contains(&Action::RegistrationExpired {
+        user_id: user,
+        device_id: new.clone()
+    }));
     // The abandoned code is now just an unknown ID.
     w.silence(&new_phone, false);
     w.run(5).await;
@@ -729,6 +729,26 @@ async fn a_clock_set_back_ends_visits_without_ending_before_they_began() {
         assert_eq!(status, VisitStatus::Interrupted);
         assert!(entered <= left.unwrap() && left.unwrap() <= set_back_at);
     }
+}
+
+#[tokio::test]
+async fn a_clock_set_back_while_bluetooth_is_off_does_not_stall_anything() {
+    let mut w = World::new();
+    let user = w.engine.add_user("Ana").unwrap();
+    let (phone, _) = w.scan_qr(&user);
+    w.sim.update(&phone, |p| p.unreachable = true);
+    w.run(30).await; // A status write is now waiting to retry.
+    let other = w.engine.add_user("Ben").unwrap();
+    let pending = w.engine.start_registration(&other).unwrap().device_id;
+    w.engine.scanning_stopped().unwrap();
+    w.run(1).await;
+    w.clock.advance(TimeDelta::hours(-1));
+    w.run(1).await;
+    w.engine.scanning_started().unwrap();
+    w.sim.update(&phone, |p| p.unreachable = false);
+    w.run(121).await;
+    assert_eq!(w.status(&pending), None, "the registration expired");
+    assert_eq!(w.sent(&phone), Some(Status::Active));
 }
 
 #[tokio::test]

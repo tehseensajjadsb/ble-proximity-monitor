@@ -76,6 +76,8 @@ pub enum Action {
     },
     RegistrationExpired {
         user_id: String,
+        /// Tells this registration from a newer one for the same user.
+        device_id: String,
     },
 }
 
@@ -182,6 +184,8 @@ impl<C: Clock> Engine<C> {
     }
 
     pub fn scanning_started(&mut self) -> Result<()> {
+        // Before `last_tick` is reset below.
+        self.check_clock()?;
         if self.scanning {
             return Ok(());
         }
@@ -459,33 +463,36 @@ impl<C: Clock> Engine<C> {
         Ok(rows)
     }
 
-    /// Writes `scan_stopped` and `scan_started` around a sleep, or around the
-    /// clock being set back.
+    /// Handles a sleep while scanning, and the clock being set back at any
+    /// time. While scanning, both write `scan_stopped` and `scan_started`.
     fn check_clock(&mut self) -> Result<()> {
         let now = self.clock.now();
         let passed = now - self.last_tick;
         let set_back = passed < -BACKWARD_JUMP;
-        if !self.scanning || (passed <= SLEEP_JUMP && !set_back) {
+        let slept = self.scanning && passed > SLEEP_JUMP;
+        if !set_back && !slept {
             return Ok(());
         }
-        let alive = self
-            .store
-            .app_state(LAST_ALIVE)?
-            .map(|t| parse_time(&t))
-            .transpose()
-            .map_err(StoreError::from)?
-            .unwrap_or(self.last_tick);
-        self.store.transaction(|w| {
-            w.add_event(EventType::ScanStopped, None, None, alive)?;
-            w.add_event(EventType::ScanStarted, None, None, now)?;
-            w.set_app_state(LAST_ALIVE, &format_time(now))
-        })?;
+        if self.scanning {
+            let alive = self
+                .store
+                .app_state(LAST_ALIVE)?
+                .map(|t| parse_time(&t))
+                .transpose()
+                .map_err(StoreError::from)?
+                .unwrap_or(self.last_tick);
+            self.store.transaction(|w| {
+                w.add_event(EventType::ScanStopped, None, None, alive)?;
+                w.add_event(EventType::ScanStarted, None, None, now)?;
+                w.set_app_state(LAST_ALIVE, &format_time(now))
+            })?;
+        }
         self.last_tick = now;
         self.alive_saved = now;
         if set_back {
             // Everything timed in memory now lies in the future.
             self.devices.clear();
-            self.deliveries = Deliveries::default();
+            self.deliveries.clear();
             if let Some(registration) = &mut self.registration {
                 registration.expires_at = registration.expires_at.min(now + REGISTRATION_TIME);
             }
@@ -582,6 +589,7 @@ impl<C: Clock> Engine<C> {
             self.store.writer().delete_pending_devices()?;
             self.actions.push(Action::RegistrationExpired {
                 user_id: registration.user_id.clone(),
+                device_id: registration.device_id.clone(),
             });
             self.registration = None;
         }

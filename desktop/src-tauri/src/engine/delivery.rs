@@ -39,6 +39,13 @@ pub struct Deliveries {
 }
 
 impl Deliveries {
+    /// Forgets every phone and any connection in progress. Attempt numbers
+    /// carry on, so a late result can never match a newer attempt.
+    pub fn clear(&mut self) {
+        self.phones.clear();
+        self.in_flight = None;
+    }
+
     /// Call when a phone is heard. Returns an attempt number if the status
     /// should be sent now.
     pub fn heard(&mut self, target: &Target, wanted: Status, now: DateTime<Utc>) -> Option<u64> {
@@ -152,6 +159,16 @@ mod tests {
         assert!(d.heard(&a, Status::Active, at(0)).is_some());
         assert_eq!(d.heard(&b, Status::Active, at(1)), None);
         assert!(d.heard(&b, Status::Active, at(16)).is_some());
+    }
+
+    #[test]
+    fn attempt_numbers_carry_on_after_clearing() {
+        let mut d = Deliveries::default();
+        let a = target("a");
+        let old = d.heard(&a, Status::Active, at(0)).unwrap();
+        d.clear();
+        let newer = d.heard(&a, Status::Active, at(1)).unwrap();
+        assert_ne!(old, newer);
     }
 
     #[test]
