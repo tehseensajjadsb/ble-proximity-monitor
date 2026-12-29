@@ -1,15 +1,50 @@
 # Desktop app
 
-Milestone 1 is built: the protocol, database and engine in `src-tauri/`, run
-against a simulator. There is no window yet and no real scanning in the app.
-`feasibility/` is the command-line scanner from milestone 0.
+Milestones 1 and 2 are built: the engine in `src-tauri/`, and a window with the
+five screens in `src/`. **The app does not use Bluetooth yet** (milestones 4 and
+5); development builds run on simulated phones. `feasibility/` is the
+command-line scanner from milestone 0.
 
-## Milestone 1
+## Running with the simulator
+
+Needs Rust and Node 22.12 or later (`.nvmrc`; `nvm use` picks it up).
 
 ```sh
-cd desktop/src-tauri
-cargo test
+cd desktop
+npm install
+npm run tauri dev
 ```
+
+1. On **Users**, add a name. A QR code appears for 2 minutes.
+2. Choose **Scan with a simulated phone**.
+3. **Live** shows the user as Present after a few seconds.
+4. On **Simulator**, change the signal, silence the phone, duplicate it or turn
+   Bluetooth off.
+
+Development data is kept in a `simulator` folder inside the app data folder, so
+it never mixes with real history.
+
+## Tests
+
+```sh
+(cd src-tauri && cargo test)
+npm run check && npm test
+```
+
+## Renaming the app
+
+Edit `branding.json`, and set `productName` in `src-tauri/tauri.conf.json` to
+the same `appName`; a test fails if they differ. Existing data is kept: the
+bundle identifier and database name do not change.
+
+## Not done yet
+
+- Tray, single instance, and writing `scan_stopped` on quit (milestone 3). Until
+  then every quit is recorded at the next start as if it had been a crash.
+- Real Bluetooth. A release build shows "Scanning has stopped".
+- Installers have not been built on any OS.
+
+## Milestone 1
 
 | Module | What it does |
 |---|---|
@@ -18,9 +53,7 @@ cargo test
 | `engine` | Registration, presence, conflicts, blacklist, sleep and crash handling, and which status to send |
 | `transport` | The interface to Bluetooth, and the simulator (debug builds only) |
 
-Acceptance tests 1 to 13 of the spec are automated. Test 14 (renaming) needs
-`tauri.conf.json`, which arrives with milestone 2; the check that the working
-names appear only in `branding.json` is already in place.
+Acceptance tests 1 to 14 of the spec are automated.
 
 ### Decisions
 

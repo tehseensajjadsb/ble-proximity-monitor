@@ -1,0 +1,61 @@
+<script lang="ts">
+  import { listen } from '@tauri-apps/api/event';
+  import branding from '../branding.json';
+  import { api, type ScanState } from './lib/api';
+  import { app, refresh } from './lib/refresh.svelte';
+  import Alerts from './screens/Alerts.svelte';
+  import History from './screens/History.svelte';
+  import Live from './screens/Live.svelte';
+  import Settings from './screens/Settings.svelte';
+  import Simulator from './screens/Simulator.svelte';
+  import Users from './screens/Users.svelte';
+
+  const problems: Record<Exclude<ScanState, 'scanning'>, string> = {
+    bluetoothOff: 'Bluetooth is off. Nothing is being logged.',
+    permissionMissing: 'This app is not allowed to use Bluetooth. Nothing is being logged.',
+    adapterError: 'The Bluetooth adapter has a problem. Nothing is being logged.',
+    stopped: 'Scanning has stopped. Nothing is being logged.',
+  };
+  const screens = ['Live', 'History', 'Users', 'Alerts', 'Settings', 'Simulator'] as const;
+
+  let screen = $state<(typeof screens)[number]>('Live');
+  let scan = $state<ScanState>('scanning');
+  let simulator = $state(false);
+
+  document.title = branding.appName;
+  api.hasSimulator().then((has) => (simulator = has));
+
+  $effect(() => {
+    const stop = listen('changed', refresh);
+    return () => void stop.then((unlisten) => unlisten());
+  });
+
+  $effect(() => {
+    void app.version;
+    api.live().then((live) => (scan = live.scan));
+  });
+</script>
+
+<nav>
+  <div class="brand">
+    <strong>{branding.appName}</strong>
+    <small>{branding.subtitle}</small>
+  </div>
+  {#each screens as name (name)}
+    {#if name !== 'Simulator' || simulator}
+      <button aria-current={screen === name ? 'page' : undefined} onclick={() => ((screen = name), (app.error = ''))}>{name}</button>
+    {/if}
+  {/each}
+</nav>
+<main>
+  {#if scan !== 'scanning'}
+    <p class="banner" role="alert">⚠ {problems[scan]}</p>
+  {/if}
+  {#if app.error}<p class="error" role="alert">{app.error}</p>{/if}
+  {#if screen === 'Live'}<Live />
+  {:else if screen === 'History'}<History />
+  {:else if screen === 'Users'}<Users {simulator} counterpart={branding.counterpartName} />
+  {:else if screen === 'Alerts'}<Alerts />
+  {:else if screen === 'Settings'}<Settings />
+  {:else}<Simulator />{/if}
+</main>

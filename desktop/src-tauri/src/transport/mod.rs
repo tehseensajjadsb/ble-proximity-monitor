@@ -28,8 +28,14 @@ pub enum TransportEvent {
     Sighting(Sighting),
     /// Scanning has started, for example after Bluetooth came back.
     ScanningStarted,
-    /// Bluetooth was turned off or the adapter failed.
-    ScanningStopped,
+    ScanningStopped(StopReason),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StopReason {
+    BluetoothOff,
+    PermissionMissing,
+    AdapterError,
 }
 
 #[derive(Debug, thiserror::Error)]

@@ -43,3 +43,26 @@ fn working_names_appear_only_in_branding() {
     check(app, &names, &mut found);
     assert!(found.is_empty(), "names found in: {found:#?}");
 }
+
+fn config() -> serde_json::Value {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tauri.conf.json");
+    serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
+}
+
+#[test]
+fn product_name_equals_the_app_name() {
+    assert_eq!(
+        config()["productName"],
+        proximity_master::branding::branding().app_name.as_str()
+    );
+}
+
+/// Renaming must not move or rename existing data (acceptance test 14).
+#[test]
+fn data_is_stored_under_neutral_names() {
+    assert_eq!(config()["identifier"], "dev.proximity.master");
+    assert_eq!(env!("CARGO_PKG_NAME"), "proximity-master");
+    assert_eq!(proximity_master::store::DATABASE_FILE, "master.db");
+    // The window title is set from the branding file when the app starts.
+    assert!(config()["app"]["windows"][0].get("title").is_none());
+}

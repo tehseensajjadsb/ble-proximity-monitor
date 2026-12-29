@@ -8,6 +8,6 @@ publish = false
 btleplug = "0.13.7"
 chrono = "0.4.46"
 futures = "0.3.34"
-proximity-master = { version = "0.1.0", path = "../src-tauri" }
+proximity-master = { version = "0.1.0", path = "../src-tauri", default-features = false }
 tokio = { version = "1.55.1", features = ["macros", "rt-multi-thread", "sync", "time", "io-std", "io-util", "signal"] }
 uuid = "1.30.0"
