@@ -9,6 +9,9 @@ command-line scanner from milestone 0.
 
 Needs Rust and Node 22.12 or later (`.nvmrc`; `nvm use` picks it up).
 
+If the shell cannot find `cargo` (`failed to run 'cargo metadata'`), run
+`. "$HOME/.cargo/env"` first.
+
 ```sh
 cd desktop
 npm install
