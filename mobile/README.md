@@ -97,11 +97,12 @@ been tried on the S24.
 ## Still to check on a real phone
 
 Confirmed on the S24: broadcasting restarted by itself after an app update with
-the screen off (0.0.11-m5), and stayed stopped after an update when Stop had
-been pressed (0.0.10-m4).
+the screen off (0.0.11-m5), stayed stopped after an update when Stop had been
+pressed (0.0.10-m4), and came back after Bluetooth was turned off and on
+without a tap on Start (0.0.11-m5).
 
-Not yet confirmed (spec section 12): a swipe from recents, a reboot, Bluetooth
-off and on, no restart after Stop and a reboot, a locked status write showing in
+Not yet confirmed (spec section 12): a swipe from recents, a reboot, no restart
+after Stop and a reboot, a locked status write showing in
 the notification, reinstalling, and renaming the app. The Samsung "Never
 sleeping apps" button has not been tapped on the phone.
 
