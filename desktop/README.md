@@ -100,8 +100,31 @@ bundle identifier and database name do not change.
 
 ## Not done yet
 
-- Checks on Windows and Linux (milestone 6).
-- Installers have not been built on any OS.
+- **Windows: real Bluetooth does not work yet.** The Bluetooth library reports a
+  phone's ID there only the first time it is heard, so presence would not hold.
+  The app has not been built or run on Windows. The simulator does not depend on
+  this.
+- The built Mac app has not been opened and tried by a person.
+- Linux is left out for now, by the owner's decision.
+
+## Building
+
+Build each installer on its own operating system. Supported: macOS (Apple
+Silicon) and Windows 10 or later.
+
+```sh
+npm install
+npm run tauri build
+```
+
+The results are in `src-tauri/target/release/bundle/`.
+
+- **macOS:** `Sentinel.app` and a `.dmg`, signed ad hoc and not notarised. On
+  another Mac, Gatekeeper asks for confirmation under Privacy & Security. The
+  app asks for Bluetooth permission the first time.
+- **Windows:** install Rust (MSVC toolchain), Node 22.12 or later and the
+  Visual Studio C++ Build Tools first. The installers carry the WebView2
+  runtime, so installing needs no internet, at the cost of about 130 MB more.
 
 ## Milestone 1
 
