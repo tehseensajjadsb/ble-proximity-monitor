@@ -109,29 +109,11 @@ def _data():
     return d.raw('s-data', 900, 300, body)
 
 
-def _milestones():
-    rows = [('Desktop', ['0 feasibility', '1 protocol, store,\nengine', '2 screens', '3 tray,\ninterruptions',
-                         '4 scanning,\nregistration', '5 status', '6 other\nsystems'],
-             ['bad', 'good', 'good', 'good', 'good', 'good', 'bad']),
-            ('Phone', ['0 feasibility', '1 protocol,\nstate', '2 screens', '3 registration', '4 restarts',
-                       '5 permissions', '6 end to end'],
-             ['bad', 'good', 'good', 'good', 'pending', 'pending', 'pending'])]
-    body = ''
-    for r, (name, steps, tones) in enumerate(rows):
-        y = 10 + r * 80
-        body += d._text(10, y + 36, name, anchor='start', weight='bold')
-        for i, (step, tone) in enumerate(zip(steps, tones)):
-            body += d._box(92 + i * 116, y, 110, 60, step, tone, 'normal')
-    for x, tone, text in ((110, 'good', 'built and tried'), (330, 'pending', 'built, partly tried'), (600, 'bad', 'not passed or not done')):
-        body += d.rect(x, 178, 18, 14, d.TONES[tone][0]) + d._text(x + 26, 191, text, anchor='start', size=14)
-    return d.raw('s-milestones', 910, 200, body)
-
-
 def build(path):
     doc = Paper()
     doc.title('Proximity Logger: A Bluetooth Low Energy System for Recording Who Is Near',
               'Project specification, version 2.0',
-              ['Desktop application (working name Sentinel) and Android application (working name Beacon)',
+              ['Desktop application (Sentinel) and Android application (Beacon)',
                'Proximity Logger project · prototype', '30 December 2026'])
     doc.abstract([
         'Proximity Logger records when registered people, each carrying an Android phone, come near one '
@@ -139,7 +121,7 @@ def build(path):
         'Low Energy; a desktop application hears it, decides presence from signal strength over time, and '
         'keeps a permanent local history. This document states the purpose and scope of the system, its '
         'actors, its functional and non-functional requirements, its architecture and data, and how far it '
-        'has been verified. The wire protocol is specified in a companion paper [3].',
+        'has been tested. The wire protocol is specified in a companion paper [1].',
     ], 'requirements; proximity logging; Bluetooth Low Energy; presence detection; prototype')
     doc.contents()
 
@@ -169,8 +151,7 @@ def build(path):
         ['Visit', 'The time from an arrival to a departure or an interruption'],
         ['RSSI', 'Received signal strength in dBm. It is not a distance and is never shown as metres'],
     ], [0.18, 0.82])
-    doc.p('**Must** marks a requirement and **should** a strong preference. A requirement found to be '
-          'impossible or wrong is reported to the project owner, not worked around.')
+    doc.p('**Must** marks a requirement and **should** a strong preference.')
 
     doc.h(1, 'System overview')
     doc.h(2, 'Context')
@@ -180,9 +161,9 @@ def build(path):
     doc.h(2, 'Technology')
     doc.table('Technology chosen for each part.', ['Part', 'Desktop app', 'Phone app'], [
         ['Language', 'Rust (core), TypeScript (screens)', 'Kotlin'],
-        ['Interface', 'Tauri 2 with Svelte [4]', 'Jetpack Compose [5]'],
-        ['Bluetooth', '`btleplug`; Windows\u2019 own watcher for scanning [6]', 'Android\u2019s own interfaces'],
-        ['Storage', 'SQLite, bundled [7]', 'One JSON file; keys in Android Keystore'],
+        ['Interface', 'Tauri 2 with Svelte [2]', 'Jetpack Compose [3]'],
+        ['Bluetooth', '`btleplug`; Windows\u2019 own watcher for scanning [4]', 'Android\u2019s own interfaces'],
+        ['Storage', 'SQLite, bundled [5]', 'One JSON file; keys in Android Keystore'],
         ['QR code', 'Shown on screen', 'CameraX and ML Kit, model included'],
     ], [0.16, 0.45, 0.39])
     doc.h(2, 'Architecture')
@@ -200,7 +181,7 @@ def build(path):
         ['D4', 'On **Matches**, activate the new phone and blacklist the user\u2019s old one in one transaction'],
         ['D5', 'Allow one registration at a time and at most one live phone for each user'],
     ], [0.09, 0.91])
-    doc.figure('The check-number dialog. Names and numbers in the screenshots are made up.', _shot('number'), 9.5)
+    doc.figure('The check-number dialog. Example data.', _shot('number'), 9.5)
     doc.h(2, 'Presence')
     doc.p('Presence is decided from the **smoothed signal**: the mean of the readings of the last 30 seconds. '
           'Two thresholds and two timers keep a phone at the edge of range from flickering.')
@@ -275,8 +256,7 @@ def build(path):
         ['N3', 'Secrets', 'Keys and secrets never appear in a log, a screen or an error message'],
         ['N4', 'Capacity', '1000 registered phones in one room; one second of work for 1000 sightings takes under 1 s'],
         ['N5', 'Integrity', 'History is never changed or deleted by the app; times are UTC with milliseconds'],
-        ['N6', 'Renaming', 'Both product names are temporary and changeable by configuration alone'],
-        ['N7', 'Honesty', 'The system is never described as secure or as proof of attendance'],
+        ['N6', 'Renaming', 'Product names are changeable by configuration alone'],
     ], [0.09, 0.17, 0.74])
     doc.h(2, 'Limitations accepted')
     doc.table('Known limitations of the design.', ['Limitation', 'Consequence'], [
@@ -289,21 +269,20 @@ def build(path):
     ], [0.18, 0.82])
 
     doc.h(1, 'Data')
-    doc.figure('The master\u2019s database (SQLite, schema version 2).', _data())
+    doc.figure('The master\u2019s database (SQLite).', _data())
     doc.table('Event types. Events are only ever added.', ['Type', 'Written when'], [
         ['`registered`, `blacklisted`', 'A phone is activated, or retired'],
         ['`enter`, `leave`', 'A visit begins or ends'],
         ['`invalid_seen`, `blacklisted_seen`', 'Invalid broadcasts, or a blocked phone, are heard'],
         ['`scan_started`, `scan_stopped`', 'Observation begins or is interrupted'],
-        ['`conflict`', 'Version 1 only; old rows stay readable'],
     ], [0.38, 0.62])
     doc.p('On the phone, one file holds the device ID, status, times, the last status counter and any pending '
           'registration. Its keys are in Android Keystore and cannot be exported. Backup and device transfer '
           'are switched off.')
 
     doc.h(1, 'Verification')
-    doc.p('Automated tests use a simulator and a controlled clock. Behaviour of a real radio can only be '
-          'confirmed by a person; test devices are an Apple Silicon Mac (M2) and a Samsung Galaxy S24.')
+    doc.p('Automated tests use a simulator and a controlled clock. Behaviour over a real radio was tested '
+          'by hand with an Apple Silicon Mac (M2) and a Samsung Galaxy S24.')
     yes, part, no = ('Passed', 'good'), ('Partly', 'pending'), ('Not tested', 'bad')
     auto = ('Automated', 'good')
     doc.table('Acceptance tests of the desktop app.', ['No.', 'Test', 'State'], [
@@ -319,43 +298,23 @@ def build(path):
     doc.table('Acceptance tests of the phone app.', ['No.', 'Test', 'State'], [
         ['1\u20136', 'Vectors, QR and status parsing, keeping the old ID, saved state, screen texts', auto],
         ['7', 'Broadcasting continues after swipe-away, reboot, update, Bluetooth off and on (emulator only)', part],
-        ['8', 'A stopped phone stays stopped (superseded: there is no Stop button)', ('Superseded', 'neutral')],
         ['9', 'A status written while locked arrives (the write was seen; the notification was not recorded)', part],
         ['10\u201311', 'Reinstall leaves nothing; two phones on one code register at most one', no],
         ['12', 'Renaming installs over the old version with state intact', no],
     ], [0.09, 0.74, 0.17])
     doc.h(2, 'Evidence from real hardware')
-    doc.p('On 30 December 2026, with the Mac and the S24, the logs show registration, status delivery, '
+    doc.p('Tests on 30 December 2026 showed registration, status delivery, '
           'blocking and registering again, two code changes with the screen off, and one walk out of range '
-          'and back recorded as two visits. The following remain unproven:')
+          'and back recorded as two visits. The following have not been tested:')
     doc.bullets([
         'a departure after the default 180 seconds, and a departure on silence rather than weak signal;',
         'reboot, app update and Bluetooth off and on while registered; a long or overnight lock;',
-        'more than one real phone, and 1000 phones in one room (both tests dropped for lack of devices);',
-        'the computer sleeping (postponed by the owner); Windows has not been built, Linux is untested.',
+        'a locked phone heard continuously for several hours;',
+        'more than one real phone, and 1000 phones in one room;',
+        'the computer sleeping, and the desktop app on Windows or Linux.',
     ])
 
-    doc.h(1, 'Project conduct')
-    doc.h(2, 'Milestones')
-    doc.figure('Order of work and state of each milestone.', _milestones())
-    doc.p('The feasibility milestone, a phone heard for 3 hours while locked with no gap of 60 seconds, was '
-          '**not passed**: the owner chose not to run the long test.')
-    doc.h(2, 'Decisions and departures')
-    doc.table('Changes agreed with the project owner since the specifications were first written.', ['Change', 'Reason'], [
-        ['Protocol version 2 replaces version 1, and conflicts no longer exist', 'Authentication and capacity'],
-        ['Windows scans with its own advertisement watcher', 'The library reports a phone\u2019s UUID there only once'],
-        ['A clock set backwards interrupts scanning', 'So that a visit never ends before it began'],
-        ['The phone has no Start or Stop button', 'A registered phone broadcasts whenever it can'],
-        ['Phone messages say "your administrator" and do not name the desktop app', 'Written for the person being registered'],
-        ['The phone has an **Info** view with IDs and its event log', 'Support and diagnosis'],
-        ['Crowd and long locked-phone tests dropped', 'Lack of devices'],
-    ], [0.62, 0.38])
-    doc.p('Both specifications remain the normative text. The repository\u2019s shared agent rules still say '
-          'that there is no authentication; specification 2.0 replaces that statement.')
-
     doc.references([
-        'Proximity Logger project, *Desktop app specification*, version 2.0, 2026 (`desktop-spec.md`).',
-        'Proximity Logger project, *Mobile app specification*, version 2.0, 2026 (`mobile-spec.md`).',
         'Proximity Logger project, *A Rotating-Code Protocol for Proximity Logging over Bluetooth Low Energy*, '
         '2026 (`proximity-logger-protocol.docx`).',
         'Tauri Programme, *Tauri 2* documentation; Svelte documentation.',

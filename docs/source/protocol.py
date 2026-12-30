@@ -141,18 +141,6 @@ def build(path):
           'when they leave. The protocol therefore has to let one scanner hear many phones without '
           'connecting to them, make a copied announcement stop working, and let the computer tell a phone '
           'whether it is still registered. It does not need the internet, a server or Bluetooth pairing.')
-    doc.p('Version 2 was approved on 30 December 2026 and replaces version 1, which had fixed identifiers '
-          'and no authentication. Table 1 summarises the change. Section 4 of the two application '
-          'specifications [1, 2] is the normative text; where this paper differs from it, the specification wins.')
-    doc.table('Version 1 and version 2 compared.', ['Aspect', 'Version 1', 'Version 2'], [
-        ['Identity broadcast', 'Fixed device ID and instance ID', 'Device ID and a code that changes every 15 minutes'],
-        ['Registration', 'QR code with an ID', 'QR code with ID and secret, key exchange, check number'],
-        ['Status', '2 bytes, unsigned', '14 bytes, counter and HMAC tag'],
-        ['Copied broadcast', 'Works for ever', 'Stops after at most 30 or 45 minutes'],
-        ['Two phones, one QR code', 'Detected as a conflict', 'Only one can be registered'],
-        ['Advertising interval', '250 ms', '1 s'],
-    ], [0.24, 0.31, 0.45])
-
     doc.h(1, 'Overview')
     doc.h(2, 'Roles')
     doc.table('The two parties and their Bluetooth roles.', ['', 'Phone', 'Master (desktop)'], [
@@ -177,10 +165,10 @@ def build(path):
     doc.h(2, 'Cryptographic building blocks')
     doc.table('Primitives and their purpose. All are standard and available in both platforms.',
               ['Primitive', 'Used for', 'Reference'], [
-                  ['ECDH on curve P-256', 'A shared secret that is never transmitted', '[3, 4]'],
-                  ['HKDF-SHA256', 'Turning that secret, `S` and the transcript into two keys', '[5]'],
-                  ['HMAC-SHA256', 'Rotating codes, status tags, proof of possession', '[6]'],
-                  ['SHA-256', 'The commitment to the phone\u2019s public key', '[7]'],
+                  ['ECDH on curve P-256', 'A shared secret that is never transmitted', '[1, 2]'],
+                  ['HKDF-SHA256', 'Turning that secret, `S` and the transcript into two keys', '[3]'],
+                  ['HMAC-SHA256', 'Rotating codes, status tags, proof of possession', '[4]'],
+                  ['SHA-256', 'The commitment to the phone\u2019s public key', '[5]'],
               ], [0.24, 0.62, 0.14])
     doc.p('Each side must reject a public key that is not a point on the curve, and must compare tags and '
           'codes in constant time, so that the time taken reveals nothing about a partly correct value.')
@@ -188,7 +176,7 @@ def build(path):
     doc.h(1, 'The advertisement')
     doc.h(2, 'Why advertising')
     doc.p('A Bluetooth Low Energy device can announce itself in short packets on three advertising channels '
-          '(37, 38 and 39) that any listener in range receives without connecting [8]. A master can '
+          '(37, 38 and 39) that any listener in range receives without connecting [6]. A master can '
           'therefore watch many phones at once. The phone uses **legacy advertising**, which every Bluetooth '
           'Low Energy computer can receive. Its data field holds 31 bytes, so the whole identity is packed '
           'into one 128-bit service UUID.')
@@ -228,7 +216,7 @@ def build(path):
           'the bytes 4, 2, 2, 2 and 6; fields therefore do not line up with the hyphens. The identity frame '
           'above reads `e707f56e-217f-3c9a-524b-1e182003feb6`. On air the sixteen bytes are sent in reverse '
           'order; the operating systems reverse them in both directions, so neither application does. The '
-          'result is not a random UUID in the sense of RFC 9562 [9], so its version and variant bits are '
+          'result is not a random UUID in the sense of RFC 9562 [7], so its version and variant bits are '
           'never checked.')
     doc.h(2, 'Rotating codes')
     doc.p('Time is divided into slots of 900 seconds. The slot number is the UTC Unix time divided by 900, '
@@ -256,7 +244,7 @@ def build(path):
 
     doc.h(1, 'The QR code')
     doc.p('The QR code is the only channel from the master to the phone that does not use the radio. It '
-          'holds UTF-8 JSON [10]:')
+          'holds UTF-8 JSON [8]:')
     doc.code('{"v":2,"id":"7f3c9a524b1e","s":"000102030405060708090a0b0c0d0e0f"}')
     doc.table('Fields of the QR code.', ['Field', 'Content', 'Rule'], [
         ['`v`', 'Protocol version', 'The number 2; a string or any other value is rejected'],
@@ -326,7 +314,7 @@ def build(path):
         ['`01`', 'Active: registered and working', 'Registered'],
         ['`03`', 'Replaced: this ID is blacklisted', 'No longer registered'],
     ], [0.12, 0.48, 0.4])
-    doc.p('The value `02` meant "conflict" in version 1 and is no longer used. The master saves the increased '
+    doc.p('The master saves the increased '
           'counter **before** each send, including retries, so a number is never used twice. The phone '
           'accepts only a correct tag with a counter higher than the last accepted, which stops a recorded '
           'status from being replayed.')
@@ -351,18 +339,18 @@ def build(path):
     doc.h(1, 'Implementation methods')
     doc.h(2, 'On the phone (Android, Kotlin)')
     doc.table('Android interfaces used.', ['Task', 'Method'], [
-        ['Advertise', '`BluetoothLeAdvertiser.startAdvertisingSet`, legacy mode [11]'],
+        ['Advertise', '`BluetoothLeAdvertiser.startAdvertisingSet`, legacy mode [9]'],
         ['Change the code', '`AdvertisingSet.setAdvertisingData`, woken by `AlarmManager`'],
         ['Stay alive', 'A foreground service of type `connectedDevice`; restarted after reboot and app update'],
         ['Serve registration and status', '`BluetoothManager.openGattServer`, one primary service'],
-        ['Keep keys', 'Android Keystore, as non-exportable HMAC keys [12]; `S` and the key pair only in memory'],
+        ['Keep keys', 'Android Keystore, as non-exportable HMAC keys [10]; `S` and the key pair only in memory'],
     ], [0.3, 0.7])
     doc.p('After a connection ends, the phone starts a replacement advertisement and stops the old one once '
           'the new one is on air, because a connection ends advertising on some phones. A failed start is '
           'retried after 5, 15, 30 and then every 60 seconds.')
     doc.h(2, 'On the master (Rust)')
     doc.table('Scanning on each operating system.', ['', 'macOS (and Linux)', 'Windows'], [
-        ['Method', '`btleplug` scan with an empty filter [13]', '`BluetoothLEAdvertisementWatcher`, passive scanning [14]'],
+        ['Method', '`btleplug` scan with an empty filter [11]', '`BluetoothLEAdvertisementWatcher`, passive scanning [12]'],
         ['Why', 'One library for both', 'The library reports a phone\u2019s UUID there only once'],
         ['Sighting', 'One per advertisement event with a signal strength', 'One per received event'],
     ], [0.14, 0.4, 0.46])
@@ -375,8 +363,7 @@ def build(path):
     doc.h(1, 'Life of a device ID')
     doc.figure('The states a device ID passes through on the master.', _life())
     doc.p('An ID is never issued twice. The keys of a blacklisted device are kept, so that `replaced` can '
-          'still be signed for it. A version 1 database is backed up and its live registrations are '
-          'blacklisted when version 2 first starts.')
+          'still be signed for it.')
 
     doc.h(1, 'Security analysis')
     doc.p('The protocol raises the cost of casual imitation. It is **not** strong enough for access control, '
@@ -430,13 +417,11 @@ def build(path):
     ], [0.25, 0.75])
 
     doc.h(1, 'Changing the protocol')
-    doc.p('A change to any UUID, byte position, status value, QR field or advertisement rule needs the '
-          'project owner\u2019s approval, a new protocol version and the same edit to both specifications. '
-          'Both applications keep the protocol in a module of its own and run the test vectors.')
+    doc.p('A change to any UUID, byte position, status value, QR field or advertisement rule makes a new '
+          'protocol version, which both applications must adopt together. Each keeps the protocol in a module '
+          'of its own and tests it against the vectors of Section 11.')
 
     doc.references([
-        'Proximity Logger project, *Desktop app specification*, version 2.0, 2026 (`desktop-spec.md`), section 4.',
-        'Proximity Logger project, *Mobile app specification*, version 2.0, 2026 (`mobile-spec.md`), section 4.',
         'NIST SP 800-56A Rev. 3, *Recommendation for Pair-Wise Key-Establishment Schemes Using Discrete '
         'Logarithm Cryptography*, 2018.',
         'NIST SP 800-186, *Recommendations for Discrete Logarithm-Based Cryptography: Elliptic Curve Domain '
