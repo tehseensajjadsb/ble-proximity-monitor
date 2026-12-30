@@ -16,9 +16,9 @@ registered.
 Approved by the project owner on 2026-12-30 (spec 2.0). All 4 milestones are
 built and tested with the simulator. With a Galaxy S24 and an M2 Mac, the logs
 of 2026-12-30 show registration, status writes and blocking working, and one
-walk out of range and back, recorded as two visits. The signal and time settings
-had been changed by hand around then, so the walk does not show how the defaults
-behave. The owner postponed the other hardware tests
+walk out of range and back, recorded as two visits. The settings in force,
+read from the database during the test, were enter -70 dBm, leave -80 dBm and
+leave time 60 s, so the walk does not show how the default 180 s behaves. The owner postponed the other hardware tests
 (phone reboot, Bluetooth off and on, overnight lock, more than one phone), so
 those are unproven. Windows has not been built or run.
 
