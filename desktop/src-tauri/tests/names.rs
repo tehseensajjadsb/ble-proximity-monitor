@@ -13,7 +13,7 @@ fn check(folder: &Path, names: &[String], found: &mut Vec<String>) {
         if path.is_dir() {
             if !matches!(
                 file.as_str(),
-                "target" | "node_modules" | ".git" | "gen" | "dist"
+                "target" | "node_modules" | ".git" | "gen" | "dist" | "releases"
             ) {
                 check(&path, names, found);
             }

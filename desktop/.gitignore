@@ -6,3 +6,6 @@ gen/
 *.db
 *.db-*
 .DS_Store
+
+# Built copies kept for going back
+releases/

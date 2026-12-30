@@ -14,8 +14,10 @@ registered.
 ## Protocol version 2
 
 Approved by the project owner on 2026-12-30 (spec 2.0). All 4 milestones are
-built and tested with the simulator. **None of it has been tried with a real
-phone**, and Windows has not been built or run.
+built and tested with the simulator. With a Galaxy S24 and an M2 Mac, the logs
+of 2026-12-30 show registration, status writes and blocking working. The owner
+postponed the other hardware tests, including walking out of range, so those
+are unproven. Windows has not been built or run.
 
 **The first start of this version changes the real database** (`npm run tauri
 dev`, or a new build): it blacklists every version 1 registration, so each phone
@@ -137,8 +139,8 @@ bundle identifier and database name do not change.
 
 - **Windows has not been built or run.** Its code has only been type-checked
   from a Mac. See the test below.
-- The key exchange over Bluetooth has not been tried with a phone.
-- The built Mac app has not been opened and tried by a person.
+- The hardware tests are not finished (see **Protocol version 2**).
+- The built 0.2.0 Mac app has not been opened and tried by a person.
 - Linux is left out for now, by the owner's decision.
 
 ## Building
