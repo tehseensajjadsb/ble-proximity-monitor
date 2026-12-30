@@ -38,8 +38,8 @@ pub struct Codes {
     cache: Option<(u32, Valid)>,
     valid_at: Option<DateTime<Utc>>,
     checked_at: Option<DateTime<Utc>>,
-    /// What the last search found.
-    looks_like_clock: bool,
+    /// How many slots a wrong clock was found to be out by.
+    clock_offset: Option<i64>,
     clock_wrong_at: Option<DateTime<Utc>>,
     /// The first and latest of the current run of wrong codes.
     run: Option<(DateTime<Utc>, DateTime<Utc>)>,
@@ -74,25 +74,42 @@ impl Codes {
         {
             self.valid_at = Some(at);
             self.clock_wrong_at = None;
-            self.looks_like_clock = false;
+            self.clock_offset = None;
             self.checked_at = None;
             return Verdict::Valid { slot };
         }
 
-        if self
-            .checked_at
-            .is_none_or(|t| (at - t).abs() >= CLOCK_CHECK_EVERY)
+        // Only a slot newer than any accepted can be a wrong clock: anything
+        // older may be a copy.
+        let is_from = |slot: u32| {
+            last_slot.is_none_or(|last| slot > last)
+                && v2::matches(&v2::identity_code(k_adv, id, slot), &code)
+        };
+        let out_by = |slot: u32| i64::from(slot) - i64::from(now);
+        // A clock already found wrong is looked for where it was, so that other
+        // codes cannot hide it.
+        let mut wrong = self.clock_offset.and_then(|offset| {
+            (offset - 1..=offset + 1)
+                .filter_map(|o| u32::try_from(i64::from(now) + o).ok())
+                .find(|&slot| is_from(slot))
+        });
+        if wrong.is_none()
+            && self
+                .checked_at
+                .is_none_or(|t| (at - t).abs() >= CLOCK_CHECK_EVERY)
         {
             self.checked_at = Some(at);
             let valid_recently = self
                 .valid_at
                 .or(last_seen)
                 .is_some_and(|t| (at - t).abs() < VALID_RECENTLY);
-            self.looks_like_clock = !valid_recently
-                && (now.saturating_sub(CLOCK_SEARCH)..=now.saturating_add(CLOCK_SEARCH))
-                    .any(|slot| v2::matches(&v2::identity_code(k_adv, id, slot), &code));
+            if !valid_recently {
+                wrong = (now.saturating_sub(CLOCK_SEARCH)..=now.saturating_add(CLOCK_SEARCH))
+                    .find(|&slot| is_from(slot));
+            }
         }
-        if self.looks_like_clock {
+        if let Some(slot) = wrong {
+            self.clock_offset = Some(out_by(slot));
             self.clock_wrong_at = Some(at);
             return Verdict::ClockWrong;
         }
@@ -109,5 +126,51 @@ impl Codes {
     pub fn clock_is_wrong(&self, now: DateTime<Utc>) -> bool {
         self.clock_wrong_at
             .is_some_and(|at| (now - at).abs() < CLOCK_SHOWN)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const KEY: [u8; 32] = [7; 32];
+    const ID: DeviceId = [1, 2, 3, 4, 5, 6];
+
+    fn at(seconds: i64) -> DateTime<Utc> {
+        DateTime::from_timestamp(1_800_000_000 + seconds, 0).unwrap()
+    }
+
+    /// The code a phone sends `seconds` in, with its clock `slots` out.
+    fn code(seconds: i64, slots: i64) -> [u8; 5] {
+        let slot = i64::from(v2::slot(at(seconds).timestamp())) + slots;
+        v2::identity_code(&KEY, ID, slot.try_into().unwrap())
+    }
+
+    fn check(codes: &mut Codes, seconds: i64, sent: [u8; 5], last: Option<u32>) -> Verdict {
+        codes.check(&KEY, ID, sent, at(seconds), last, None)
+    }
+
+    #[test]
+    fn other_wrong_codes_are_not_taken_for_the_wrong_clock() {
+        let mut codes = Codes::default();
+        assert_eq!(check(&mut codes, 0, code(0, 8), None), Verdict::ClockWrong);
+        for seconds in 1..200 {
+            let forged = check(&mut codes, seconds, [9; 5], None);
+            assert!(matches!(forged, Verdict::Invalid { .. }), "{seconds}");
+            let real = check(&mut codes, seconds, code(seconds, 8), None);
+            assert_eq!(real, Verdict::ClockWrong, "{seconds}");
+        }
+    }
+
+    #[test]
+    fn a_slot_not_newer_than_the_last_accepted_is_not_a_wrong_clock() {
+        let now = v2::slot(at(0).timestamp());
+        for behind in [0, 4] {
+            let mut codes = Codes::default();
+            let last = Some(now - behind);
+            let old = v2::identity_code(&KEY, ID, now - 4);
+            let verdict = check(&mut codes, 0, old, last);
+            assert!(matches!(verdict, Verdict::Invalid { .. }), "{behind}");
+        }
     }
 }

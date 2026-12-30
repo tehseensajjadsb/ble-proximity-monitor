@@ -9,14 +9,14 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
-use btleplug::api::{Central as _, Peripheral as _, WriteType};
+use btleplug::api::{Central as _, Characteristic, Peripheral as _, WriteType};
 use btleplug::platform::{Adapter, Peripheral, PeripheralId};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use tokio::time::{sleep, timeout};
 use uuid::Uuid;
 
 use super::{Handle, Offer, PairRead, SendError, StopReason, Transport, TransportEvent};
-use crate::protocol::v2::{Frame, STATUS_LEN};
+use crate::protocol::v2::{Frame, PAIR_CHARACTERISTIC_UUID, STATUS_LEN};
 use crate::protocol::{STATUS_CHARACTERISTIC_UUID, STATUS_SERVICE_UUID};
 
 // Used only by the scanner that Windows replaces.
@@ -32,8 +32,8 @@ use {
 
 /// Before trying the adapter again after a failure.
 const RETRY: Duration = Duration::from_secs(5);
-/// Connect, discover and write. With the disconnect, at most 10 seconds.
-const WRITE_TIMEOUT: Duration = Duration::from_secs(8);
+/// Everything done while connected. With the disconnect, at most 10 seconds.
+const CONNECTED_TIMEOUT: Duration = Duration::from_secs(8);
 const DISCONNECT_TIMEOUT: Duration = Duration::from_secs(2);
 #[cfg(not(windows))]
 /// `btleplug` keeps every device it hears, not only phones, and each costs some
@@ -284,17 +284,22 @@ async fn hear(
     }
 }
 
-impl Transport for BleTransport {
-    fn events(&mut self) -> Option<UnboundedReceiver<TransportEvent>> {
-        self.events.take()
-    }
+/// The one connection there is at a time, to a phone heard before.
+struct Link<'a> {
+    #[cfg_attr(not(windows), expect(dead_code))]
+    adapter: Adapter,
+    peripheral: Peripheral,
+    _one_at_a_time: tokio::sync::MutexGuard<'a, ()>,
+}
 
-    async fn send_status(&self, handle: &Handle, value: [u8; STATUS_LEN]) -> Result<(), SendError> {
-        let _one_at_a_time = self.radio.connection.lock().await;
+impl Radio {
+    /// Waits for the connection to be free. [`Link::close`] must follow.
+    async fn link(&self, handle: &Handle) -> Result<Link<'_>, SendError> {
+        let one_at_a_time = self.connection.lock().await;
         let failed = |what: &str| SendError(what.to_string());
-        let adapter = locked(&self.radio.adapter).clone();
+        let adapter = locked(&self.adapter).clone();
         let adapter = adapter.ok_or_else(|| failed("Bluetooth is not available"))?;
-        let id = locked(&self.radio.peripherals).get(handle).cloned();
+        let id = locked(&self.peripherals).get(handle).cloned();
         let id = id.ok_or_else(|| failed("that phone was never heard"))?;
         // Forgotten after a disconnect until heard again; the engine retries.
         #[cfg(not(windows))]
@@ -303,34 +308,65 @@ impl Transport for BleTransport {
         #[cfg(windows)]
         let found = adapter.add_peripheral(&id).await;
         let peripheral = found.map_err(|e| SendError(e.to_string()))?;
-        let result = timeout(WRITE_TIMEOUT, write(&peripheral, &value))
-            .await
-            .unwrap_or_else(|_| Err(failed("timed out")));
-        // Also after a failure, so the phone is not left connected.
-        match timeout(DISCONNECT_TIMEOUT, peripheral.disconnect()).await {
+        Ok(Link {
+            adapter,
+            peripheral,
+            _one_at_a_time: one_at_a_time,
+        })
+    }
+}
+
+impl Link<'_> {
+    /// Also after a failure, so the phone is not left connected.
+    async fn close(self) {
+        match timeout(DISCONNECT_TIMEOUT, self.peripheral.disconnect()).await {
             Ok(Ok(())) => {}
             Ok(Err(e)) => log::warn!("could not disconnect: {e}"),
             Err(_) => log::warn!("could not disconnect: timed out"),
         }
         // Or `btleplug` would keep every address a phone has ever had.
         #[cfg(windows)]
-        if let Err(e) = adapter.clear_peripherals().await {
+        if let Err(e) = self.adapter.clear_peripherals().await {
             log::warn!("could not clear the device list: {e}");
         }
-        result
-    }
-
-    async fn pair(&self, _handle: &Handle, _offer: Offer) -> Result<PairRead, SendError> {
-        // Milestone 3.
-        Err(SendError(
-            "registration over Bluetooth is not built yet".into(),
-        ))
     }
 }
 
-/// Connect, discover, write with response.
-async fn write(peripheral: &Peripheral, value: &[u8]) -> Result<(), SendError> {
-    let during = |what: &str, e: btleplug::Error| SendError(format!("{what}: {e}"));
+impl Transport for BleTransport {
+    fn events(&mut self) -> Option<UnboundedReceiver<TransportEvent>> {
+        self.events.take()
+    }
+
+    async fn send_status(&self, handle: &Handle, value: [u8; STATUS_LEN]) -> Result<(), SendError> {
+        let link = self.radio.link(handle).await?;
+        let result = in_time(write(&link.peripheral, &value)).await;
+        link.close().await;
+        result
+    }
+
+    async fn pair(&self, handle: &Handle, offer: Offer) -> Result<PairRead, SendError> {
+        let link = self.radio.link(handle).await?;
+        let result = in_time(exchange(&link.peripheral, &offer)).await;
+        link.close().await;
+        if let Err(error) = &result {
+            log::warn!("the key exchange failed: {error}");
+        }
+        result
+    }
+}
+
+async fn in_time<T>(work: impl Future<Output = Result<T, SendError>>) -> Result<T, SendError> {
+    timeout(CONNECTED_TIMEOUT, work)
+        .await
+        .unwrap_or_else(|_| Err(SendError("timed out".into())))
+}
+
+fn during(what: &str, e: btleplug::Error) -> SendError {
+    SendError(format!("{what}: {e}"))
+}
+
+/// Connect, discover and find one of the app's characteristics.
+async fn open(peripheral: &Peripheral, uuid: Uuid) -> Result<Characteristic, SendError> {
     // If the time limit is reached, the log shows how far this got.
     let started = std::time::Instant::now();
     let done = |step: &str| log::info!("{step} after {} ms", started.elapsed().as_millis());
@@ -344,17 +380,51 @@ async fn write(peripheral: &Peripheral, value: &[u8]) -> Result<(), SendError> {
         .await
         .map_err(|e| during("service discovery failed", e))?;
     done("discovered services");
-    let characteristic = peripheral
+    peripheral
         .characteristics()
         .into_iter()
-        .find(|c| c.service_uuid == STATUS_SERVICE_UUID && c.uuid == STATUS_CHARACTERISTIC_UUID)
-        .ok_or_else(|| SendError("the phone does not offer the status characteristic".into()))?;
+        .find(|c| c.service_uuid == STATUS_SERVICE_UUID && c.uuid == uuid)
+        .ok_or_else(|| SendError("the phone does not offer the characteristic".into()))
+}
+
+/// Writes a status, with response.
+async fn write(peripheral: &Peripheral, value: &[u8]) -> Result<(), SendError> {
+    let characteristic = open(peripheral, STATUS_CHARACTERISTIC_UUID).await?;
     peripheral
         .write(&characteristic, value, WriteType::WithResponse)
         .await
         .map_err(|e| during("write failed", e))?;
-    done("written");
+    log::info!("status written");
     Ok(())
+}
+
+/// Steps 2 to 5 of a registration. The values are longer than a packet; the
+/// system reads and writes them in parts.
+async fn exchange(peripheral: &Peripheral, offer: &Offer) -> Result<PairRead, SendError> {
+    let characteristic = open(peripheral, PAIR_CHARACTERISTIC_UUID).await?;
+    let read = async || {
+        peripheral
+            .read(&characteristic)
+            .await
+            .map_err(|e| during("read failed", e))
+    };
+    let commitment: [u8; 32] = read()
+        .await?
+        .try_into()
+        .map_err(|_| SendError("the first value read is not 32 bytes".into()))?;
+    let answer = offer
+        .answer(&commitment)
+        .ok_or_else(|| SendError("the phone does not match its broadcast".into()))?;
+    peripheral
+        .write(&characteristic, &answer, WriteType::WithResponse)
+        .await
+        .map_err(|e| during("write failed", e))?;
+    let message = read().await?;
+    log::info!("keys exchanged");
+    Ok(PairRead {
+        commitment,
+        message,
+    })
 }
 
 #[cfg(test)]

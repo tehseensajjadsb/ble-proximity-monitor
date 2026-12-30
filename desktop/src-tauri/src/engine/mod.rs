@@ -135,6 +135,15 @@ struct Pending {
     paired: Option<Pairing>,
 }
 
+impl Pending {
+    /// A key exchange is under way.
+    fn connected(&self, now: DateTime<Utc>) -> bool {
+        self.pairing
+            .as_ref()
+            .is_some_and(|(_, since, _)| now - *since <= PAIR_GIVE_UP)
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum UserState {
     Present,
@@ -337,16 +346,17 @@ impl<C: Clock> Engine<C> {
         Ok(std::mem::take(&mut self.actions))
     }
 
+    fn is_pairing(&self, now: DateTime<Utc>) -> bool {
+        self.registration.as_ref().is_some_and(|p| p.connected(now))
+    }
+
     /// Step 1 of a registration. Once a phone has answered, no other is heard.
     fn pairing_frame(&mut self, sighting: &Sighting) {
         let now = self.clock.now();
         let Some(pending) = &mut self.registration else {
             return;
         };
-        let busy = pending
-            .pairing
-            .as_ref()
-            .is_some_and(|(_, since, _)| now - *since <= PAIR_GIVE_UP);
+        let busy = pending.connected(now);
         if pending.id != sighting.frame.device_id || pending.paired.is_some() || busy {
             return;
         }
@@ -593,6 +603,10 @@ impl<C: Clock> Engine<C> {
 
     /// Asks for the next status to be sent, if the connection is free.
     fn send_next(&mut self) -> Result<()> {
+        // There is one connection at a time, and pairing goes first.
+        if self.is_pairing(self.clock.now()) {
+            return Ok(());
+        }
         let Some(send) = self.deliveries.next(self.clock.now()) else {
             return Ok(());
         };

@@ -13,13 +13,14 @@ registered.
 
 ## Protocol version 2
 
-Approved by the project owner on 2026-12-30 (spec 2.0). Milestones 1 and 2 of 4
-are built: the protocol, the database and the engine.
+Approved by the project owner on 2026-12-30 (spec 2.0). Milestones 1 to 3 of 4
+are built: the protocol, the database, the engine and the Bluetooth connections.
+The key exchange and passive scanning on Windows have not run on real hardware.
 
 **Do not run this version on the real database yet** (`npm run tauri dev`, or a
 new build). It upgrades the database and blacklists every registration, and
-nothing can be registered again until milestones 3 (pairing over Bluetooth) and
-4 (the **Matches** buttons) are built. The previously built app is unchanged.
+nothing can be registered again until milestone 4 (the **Matches** buttons) is
+built. The previously built app is unchanged.
 For the same reason a registration cannot be completed in `npm run sim`; the
 tests carry it out. The steps below for real phones still describe version 1.
 
@@ -130,8 +131,9 @@ bundle identifier and database name do not change.
 
 ## Not done yet
 
-- **Windows has not been built or run.** Its Bluetooth code has only been
-  type-checked from a Mac. See the test below.
+- **Windows has not been built or run.** Its code has only been type-checked
+  from a Mac. See the test below.
+- The key exchange over Bluetooth has not been tried with a phone.
 - The built Mac app has not been opened and tried by a person.
 - Linux is left out for now, by the owner's decision.
 

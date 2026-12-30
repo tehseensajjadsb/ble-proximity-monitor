@@ -455,7 +455,20 @@ async fn a_wrong_code_changes_nothing_and_is_reported_at_most_every_10_minutes()
 }
 
 #[tokio::test]
-async fn a_wrong_clock_is_shown_and_logs_nothing() {
+async fn a_clock_wrong_at_registration_is_shown_and_logs_nothing() {
+    let mut w = World::new();
+    let user = w.engine.add_user("Ana").unwrap();
+    let (phone, device) = w.scan_qr(&user);
+    w.sim.update(&phone, |p| p.clock_offset = -3600);
+    w.matches(&phone).await;
+    w.run(300).await;
+    assert_eq!(w.state(&user), UserState::ClockWrong);
+    assert_eq!(w.count(&device, "enter"), 0);
+    assert_eq!(w.count(&device, "invalid_seen"), 0);
+}
+
+#[tokio::test]
+async fn a_clock_that_runs_ahead_is_wrong_and_an_older_slot_is_invalid() {
     let mut w = World::new();
     let (user, phone, device) = w.register("Ana").await;
     w.run(20).await;
@@ -463,7 +476,7 @@ async fn a_wrong_clock_is_shown_and_logs_nothing() {
     w.run(200).await;
     w.sim.update(&phone, |p| {
         p.silent = false;
-        p.clock_offset = -3600;
+        p.clock_offset = 3600;
     });
     w.run(300).await;
     assert_eq!(w.state(&user), UserState::ClockWrong);
@@ -474,16 +487,17 @@ async fn a_wrong_clock_is_shown_and_logs_nothing() {
     w.sim.update(&phone, |p| p.clock_offset = 900);
     w.run(10).await;
     assert_eq!(w.state(&user), UserState::Present);
-    // Then an older slot than that one is not.
+    // Then an older slot than that one is not, and is no wrong clock.
     w.silence(&phone, true);
     w.run(200).await;
     w.sim.update(&phone, |p| {
         p.silent = false;
         p.clock_offset = 0;
     });
-    w.run(30).await;
-    assert_eq!(w.state(&user), UserState::ClockWrong);
+    w.run(90).await;
+    assert_eq!(w.state(&user), UserState::Away);
     assert_eq!(w.count(&device, "enter"), 2);
+    assert_eq!(w.count(&device, "invalid_seen"), 1);
 }
 
 #[tokio::test]
@@ -496,9 +510,9 @@ async fn a_copied_broadcast_stops_working_when_its_code_expires() {
     assert_eq!(w.state(&user), UserState::Present, "the known limit");
     w.run(45 * 60).await;
     assert_ne!(w.state(&user), UserState::Present);
-    let events = w.events_of(&device);
-    w.run(600).await;
-    assert_eq!(w.events_of(&device), events);
+    assert_eq!(w.state(&user), UserState::Away, "no wrong clock");
+    assert!(w.count(&device, "invalid_seen") > 0);
+    assert_eq!(w.count(&device, "enter"), 1);
     assert_eq!(w.sent(&copy), None);
 }
 
@@ -993,4 +1007,60 @@ async fn a_new_registration_is_told_before_a_thousand_others() {
     });
     assert_eq!(first, Some(device));
     assert_eq!(w.sent(&phone), Some(Status::Active));
+}
+
+/// Correction E: the desktop sends `active` for the new ID, and the phone has
+/// gone back to its old one before it arrives.
+#[tokio::test]
+async fn a_status_that_arrives_after_the_phone_changed_id_is_taken() {
+    let mut w = World::new();
+    let (user, phone, old) = w.register("Ana").await;
+    w.run(10).await;
+    let (qr, new) = w.qr(&user);
+    assert!(w.sim.scan(&phone, &qr, w.clock.now()));
+    w.run(1).await;
+    w.engine.confirm_registration().unwrap();
+    // Held back instead of delivered.
+    w.clock.advance(TimeDelta::seconds(1));
+    let mut actions = Vec::new();
+    for sighting in w.heard_now() {
+        actions.extend(w.engine.sighting(&sighting).unwrap());
+    }
+    actions.extend(w.engine.tick().unwrap());
+    let id_on_air = |w: &mut World| w.heard_now()[0].frame.device_id;
+    assert_eq!(to_hex(&id_on_air(&mut w)), new);
+
+    w.clock.advance(TimeDelta::seconds(240));
+    assert_eq!(to_hex(&id_on_air(&mut w)), old);
+    w.deliver(actions).await;
+    assert_eq!(to_hex(&id_on_air(&mut w)), new);
+    assert_eq!(w.sent(&phone), Some(Status::Active));
+}
+
+#[tokio::test]
+async fn pairing_goes_ahead_of_queued_statuses() {
+    let mut w = World::new();
+    crowd(&w, 3, false);
+    let user = w.engine.add_user("Ana").unwrap();
+    let (phone, _) = w.scan_qr(&user);
+    w.silence(&phone, true);
+    w.clock.advance(TimeDelta::seconds(1));
+    let mut first = Vec::new();
+    for sighting in w.heard_now() {
+        first.extend(w.engine.sighting(&sighting).unwrap());
+    }
+    assert!(
+        matches!(first[..], [Action::SendStatus { .. }]),
+        "{first:?}"
+    );
+    w.silence(&phone, false);
+    let pairing = w.heard_now().into_iter().find(|s| s.handle == phone);
+    let actions = w.engine.sighting(&pairing.unwrap()).unwrap();
+    assert!(matches!(actions[..], [Action::Pair { .. }]));
+    // The connection comes free, and no other status takes it.
+    w.deliver(first).await;
+    assert!(w.engine.tick().unwrap().is_empty());
+    w.deliver(actions).await;
+    let next = w.engine.tick().unwrap();
+    assert!(matches!(next[..], [Action::SendStatus { .. }]), "{next:?}");
 }

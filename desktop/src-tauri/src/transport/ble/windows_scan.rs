@@ -43,7 +43,7 @@ impl Watcher {
         events: UnboundedSender<TransportEvent>,
     ) -> windows::core::Result<Self> {
         let watcher = BluetoothLEAdvertisementWatcher::new()?;
-        watcher.SetScanningMode(BluetoothLEScanningMode::Active)?;
+        watcher.SetScanningMode(BluetoothLEScanningMode::Passive)?;
 
         let received = watcher.Received(&TypedEventHandler::new(
             move |_, args: Ref<BluetoothLEAdvertisementReceivedEventArgs>| {
