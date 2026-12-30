@@ -8,6 +8,7 @@ import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -22,20 +23,24 @@ import dev.proximity.phone.service.BroadcastState
 import dev.proximity.phone.service.bluetoothPermissions
 import dev.proximity.phone.service.hasBluetoothPermissions
 import dev.proximity.phone.service.isGranted
-import dev.proximity.phone.state.StateStore
+import dev.proximity.phone.state.DeviceState
+import dev.proximity.phone.state.DeviceStatus
+import dev.proximity.phone.state.DeviceStore
 import java.time.Instant
 import kotlinx.coroutines.delay
 
 /** Gathers what the status screen shows, and carries out its commands. */
 @Composable
 fun StatusRoute(
-    store: StateStore,
+    store: DeviceStore,
     refused: Boolean,
     onScan: () -> Unit,
     onInfo: () -> Unit,
 ) {
     val context = LocalContext.current
     val state by store.state.collectAsStateWithLifecycle()
+    val attempt by store.attempt.collectAsStateWithLifecycle()
+    val checkNumber by store.checkNumber.collectAsStateWithLifecycle()
     val broadcast by BroadcastState.current.collectAsStateWithLifecycle()
 
     // Android announces few of these changes, so look again each second while on screen.
@@ -74,16 +79,22 @@ fun StatusRoute(
         allow.launch(permissions.toTypedArray())
     }
 
+    // The service does this too, but may not be running, for want of a permission.
+    LaunchedEffect(now) { store.expireAttempt(now) }
+    val status = state.shownStatus(attempt, now)
+    val waiting = status == DeviceStatus.WAITING
+    val scannedAt = attempt?.scannedAt ?: state.pending?.scannedAt
+
     StatusScreen(
         ui = StatusUi(
-            status = state.status,
+            status = status,
             broadcast = broadcast,
-            statusAt = state.statusAt,
-            deviceId = state.deviceId,
-            instanceId = state.instanceId,
+            statusAt = state.statusAt.takeUnless { waiting },
+            checkNumber = checkNumber.takeIf { waiting && attempt == null },
             conditions = conditions,
             permissionDenied = refused && conditions.bluetoothPermissionMissing,
-            confirmationOverdue = state.isConfirmationOverdue(now),
+            confirmationOverdue = waiting && scannedAt != null &&
+                DeviceState.isConfirmationOverdue(scannedAt, now),
             samsung = isSamsung,
         ),
         actions = StatusActions(

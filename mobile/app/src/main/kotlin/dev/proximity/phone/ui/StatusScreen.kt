@@ -27,7 +27,7 @@ import androidx.compose.ui.tooling.preview.PreviewParameterProvider
 import androidx.compose.ui.unit.dp
 import dev.proximity.phone.R
 import dev.proximity.phone.service.BroadcastState
-import dev.proximity.phone.state.Status
+import dev.proximity.phone.state.DeviceStatus
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -41,11 +41,10 @@ data class Conditions(
 )
 
 data class StatusUi(
-    val status: Status,
+    val status: DeviceStatus,
     val broadcast: BroadcastState,
     val statusAt: String?,
-    val deviceId: String?,
-    val instanceId: String,
+    val checkNumber: String? = null,
     val conditions: Conditions = Conditions(),
     val permissionDenied: Boolean = false,
     val confirmationOverdue: Boolean = false,
@@ -75,7 +74,7 @@ fun StatusScreen(ui: StatusUi, actions: StatusActions) {
     ) {
         Text(stringResource(R.string.app_name), style = MaterialTheme.typography.headlineMedium)
 
-        StatusCard(ui.status, ui.broadcast == BroadcastState.ON, ui.statusAt, ui.confirmationOverdue)
+        StatusCard(ui.status, ui.broadcast == BroadcastState.ON, ui.statusAt, ui.confirmationOverdue, ui.checkNumber)
         Warnings(ui.conditions, actions)
 
         SendingCard(ui.broadcast)
@@ -98,11 +97,20 @@ fun StatusScreen(ui: StatusUi, actions: StatusActions) {
 
 /** Problems that need action stand out by icon and text, not only by colour. */
 @Composable
-private fun StatusCard(status: Status, broadcasting: Boolean, statusAt: String?, confirmationOverdue: Boolean) {
-    val needsAttention = status == Status.CONFLICT || status == Status.REPLACED
+private fun StatusCard(
+    status: DeviceStatus,
+    broadcasting: Boolean,
+    statusAt: String?,
+    confirmationOverdue: Boolean,
+    checkNumber: String?,
+) {
+    val needsAttention = status == DeviceStatus.REPLACED
     val icon = R.drawable.ic_warning.takeIf { needsAttention }
     ToneCard(statusTone(status), icon, stringResource(statusTitle(status))) {
         Text(stringResource(statusMessage(status, broadcasting), stringResource(R.string.counterpart_name)))
+        checkNumber?.let {
+            Text(stringResource(R.string.check_number, it), style = MaterialTheme.typography.headlineSmall)
+        }
         if (confirmationOverdue) Text(stringResource(R.string.confirmation_overdue))
         // The time is shown so that an old status is not read as a live one.
         statusAt?.let {
@@ -190,25 +198,24 @@ private fun localTime(utc: String): String = DateTimeFormatter
     .withZone(ZoneId.systemDefault())
     .format(Instant.parse(utc))
 
-private class Statuses : PreviewParameterProvider<Status> {
-    override val values = Status.entries.asSequence()
+private class Statuses : PreviewParameterProvider<DeviceStatus> {
+    override val values = DeviceStatus.entries.asSequence()
 }
 
 @Preview(showBackground = true)
 @Composable
-private fun StatusScreenPreview(@PreviewParameter(Statuses::class) status: Status) {
+private fun StatusScreenPreview(@PreviewParameter(Statuses::class) status: DeviceStatus) {
     AppTheme {
         Surface {
             StatusScreen(
                 StatusUi(
                     status = status,
-                    broadcast = if (status == Status.UNREGISTERED) BroadcastState.STOPPED else BroadcastState.ON,
+                    broadcast = if (status == DeviceStatus.UNREGISTERED) BroadcastState.STOPPED else BroadcastState.ON,
                     statusAt = "2026-12-29T17:48:04.000Z".takeUnless {
-                        status == Status.UNREGISTERED || status == Status.WAITING
+                        status == DeviceStatus.UNREGISTERED || status == DeviceStatus.WAITING
                     },
-                    deviceId = "7f3c9a524b1e".takeUnless { status == Status.UNREGISTERED },
-                    instanceId = "a1b2c3d4",
-                    conditions = Conditions(batteryOptimised = status == Status.WAITING),
+                    checkNumber = "687052".takeIf { status == DeviceStatus.WAITING },
+                    conditions = Conditions(batteryOptimised = status == DeviceStatus.WAITING),
                 ),
                 StatusActions(),
             )

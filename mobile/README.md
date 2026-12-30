@@ -149,10 +149,10 @@ hours. A run without failures does not exercise the wake lock or the retry code.
 
 ## Protocol version 2
 
-The spec is at version 2.0. Its `protocol` package and stored
-state (milestones 1 and 2) are built and tested, but not yet used: the service
-and screens still speak version 1, so do not pair this app with a desktop that
-speaks only version 2.
+The app speaks version 2 only (milestones 1 to 3 of the version 2 work), so it
+needs a desktop that does too. A version 1 registration becomes "No longer
+registered" on upgrade and needs a new code. Still to come (milestone 4): the
+waiting and fallback messages and the Cancel button.
 
 Details of the stored state that the spec leaves open:
 
@@ -161,9 +161,19 @@ Details of the stored state that the spec leaves open:
   a set in use. `keys` in `state.json`, on the ID and on `pending`, names each.
 - A status for an ID of ours whose key cannot be fetched or used is answered with
   an error, so that the desktop sends it again.
+- A wrong tag on the pairing characteristic makes new keys for every connection,
+  including one that had only read `C`. Once a write is accepted, no other
+  connection can change or restart anything.
+- The code changes on an exact alarm that is allowed while idle. That needs no
+  permission while the app is exempt from battery optimisation; without the
+  exemption Android may deliver it late.
+- With an ID but no keys for it, nothing is broadcast and the app says so.
 
-The Keystore keys were checked once on an Android 17 emulator, with the screen
-locked. They have not been checked on a real phone or on Android 8.
+Checked on an Android 17 emulator with a virtual central, on 2026-12-30: the
+upgrade from a version 1 file, a registration with long writes and reads, one
+dropped link, the signed `active` and `replaced`, and a code change on time with
+the screen off and the phone forced into deep idle. None of this has been tried
+on a real phone or on Android 8, or against the desktop app.
 
 Not known, because the project owner dropped both tests for lack of devices:
 whether one desktop hears 1000 phones in a room, and whether the code keeps
@@ -181,16 +191,15 @@ There is no Start or Stop button: a phone with an ID broadcasts whenever Bluetoo
 is on and the permission is given. The older results below that mention Stop are
 from before that change.
 
-The app opens on the scanner until it has an ID. Scan a QR code containing, for
-example:
+The app opens on the scanner until it has an ID. Scan the code the desktop shows:
 
 ```json
-{"v":1,"id":"7f3c9a524b1e"}
+{"v":2,"id":"7f3c9a524b1e","s":"000102030405060708090a0b0c0d0e0f"}
 ```
 
-It then broadcasts that ID with this install's own random instance ID, and shows
-"Waiting for confirmation" until the desktop writes `active`. **Scan new code**
-replaces the ID after asking.
+The phone broadcasts the pairing frame, exchanges keys with the desktop and shows
+a 6-digit check number to compare with the laptop. **Scan new code** replaces the
+ID after asking.
 
 To install and to read the phone's log:
 
@@ -204,18 +213,10 @@ Battery > **Unrestricted**, which is what the exemption prompt does.
 
 ## Testing without the desktop app
 
-Use nRF Connect on a second device (not this phone):
-
-1. Scan and look for the phone's service UUID. It is `e707f56e-11`, the 12
-   digits of the device ID, the 8 digits of the instance ID, then `00`, with
-   hyphens in the usual UUID positions.
-2. Connect, open service `bd849a75-c99f-4a29-93ce-c2c4a7da3490`, and write (with
-   response) to `08c26f35-1c06-446c-b461-0c3fe8ad2e3c`: `0101` active, `0102`
-   conflict, `0103` replaced.
-3. Disconnect promptly. Android phones usually stop advertising while connected.
-
-This checks the UUID and status writes, but is a poor way to measure 3 hours of
-gaps.
+A generic tool such as nRF Connect can see the advertisement and its service UUID
+(`e707f56e-22` while registering, `e707f56e-21` afterwards, then the device ID and
+a code). It cannot complete a registration or sign a status; that needs the
+desktop or a script that does the key exchange of section 4.5.
 
 ## Renaming the app
 
@@ -230,16 +231,13 @@ including this README, still has to be edited by hand.
   sending the boot broadcast.
 - After a reboot, broadcasting starts again only once the phone has been
   unlocked. Before that Android keeps the saved state unreadable.
-- Scanning a code while broadcasting closes and reopens the Bluetooth session, so
-  nothing sent for the old ID can apply to the new one.
-- Scanning the ID already held changes no status, because the desktop does not
-  send one again. It only makes sure broadcasting is on.
+- The GATT server stays open when the ID changes, as an exchange may be using it.
 - If a required permission is refused after scanning, the new ID stays saved and
   the warning on the status screen asks again.
 - Advertising uses `startAdvertisingSet` in legacy mode, approved by the project
   owner, so that the app is told if Android turns it off. Section 8's table
-  names the older call's constants; the equivalents are a 250 ms interval for
-  balanced mode, medium TX power, connectable and scannable, no time limit.
+  sets a 1 second interval, medium TX power, connectable and scannable, no time
+  limit. A new code replaces the data of the running advertisement.
 - "Restart advertising if needed" after a disconnect: Android cannot say whether
   an advertisement is still running, so a replacement is always started, and the
   old one stopped once it is on air. This includes disconnects of other BLE
@@ -255,7 +253,7 @@ including this README, still has to be edited by hand.
 
 - Real-radio testing so far is short runs only.
 - Android 8 to 16 have not been run at all.
-- A QR code's `v` must be written `1`; `1.0` is rejected.
+- A QR code's `v` must be written `2`; `2.0` is rejected.
 - Retry delays start again from 5 s only once advertising has stayed on for 60 s.
 - After 10 minutes of continuous failures the app stops keeping the processor
   awake, so later retries can be slower than the spec's delays.

@@ -41,9 +41,9 @@ import dev.proximity.phone.R
 import dev.proximity.phone.service.BroadcastState
 import dev.proximity.phone.service.hasBluetoothPermissions
 import dev.proximity.phone.service.isGranted
+import dev.proximity.phone.state.DeviceState
+import dev.proximity.phone.state.DeviceStore
 import dev.proximity.phone.state.EventLog
-import dev.proximity.phone.state.StateStore
-import dev.proximity.phone.state.StoredState
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -57,18 +57,20 @@ private data class Info(val facts: List<Pair<String, List<Pair<String, String>>>
 
 /** Everything the app knows about this phone, and what it has been doing, newest first. */
 @Composable
-fun InfoScreen(store: StateStore, onBack: () -> Unit) {
+fun InfoScreen(store: DeviceStore, onBack: () -> Unit) {
     val context = LocalContext.current
     val state by store.state.collectAsStateWithLifecycle()
     val broadcast by BroadcastState.current.collectAsStateWithLifecycle()
+    val frame by BroadcastState.frame.collectAsStateWithLifecycle()
+    val attempt by store.attempt.collectAsStateWithLifecycle()
     val radio = stringResource(broadcastText(broadcast))
-    val status = stringResource(statusTitle(state.status))
+    val status = stringResource(statusTitle(state.shownStatus(attempt, Instant.now())))
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    val info by produceState(Info(emptyList(), emptyList()), lifecycle, state, broadcast) {
+    val info by produceState(Info(emptyList(), emptyList()), lifecycle, state, broadcast, attempt, frame) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             while (true) {
                 value = withContext(Dispatchers.IO) {
-                    Info(context.facts(state, status, radio), EventLog.newest(context, LOG_LINES).map { logLine(it) })
+                    Info(context.facts(state, frame?.toString(), status, radio), EventLog.newest(context, LOG_LINES).map { logLine(it) })
                 }
                 delay(1000)
             }
@@ -135,7 +137,7 @@ private fun LiveLog(newestFirst: List<String>, modifier: Modifier) {
 
 private fun yesNo(value: Boolean) = if (value) "Yes" else "No"
 
-private fun Context.facts(state: StoredState, status: String, radio: String): List<Pair<String, List<Pair<String, String>>>> {
+private fun Context.facts(state: DeviceState, frame: String?, status: String, radio: String): List<Pair<String, List<Pair<String, String>>>> {
     val adapter = getSystemService(BluetoothManager::class.java).adapter
     val power = getSystemService(PowerManager::class.java)
     val battery = getSystemService(BatteryManager::class.java)
@@ -145,12 +147,12 @@ private fun Context.facts(state: StoredState, status: String, radio: String): Li
     return listOf(
         "Identity" to listOf(
             "Device ID" to (state.deviceId ?: "\u2013"),
-            "Instance ID" to state.instanceId,
-            "Broadcast UUID" to (state.frame()?.toString() ?: "\u2013"),
+            "New ID waiting" to (state.pending?.deviceId ?: "\u2013"),
+            "Broadcast UUID" to (frame ?: "\u2013"),
         ),
         "Registration" to listOf(
             "Status" to status,
-            "Code scanned" to time(state.registeredAt),
+            "Code scanned" to time(state.pending?.scannedAt ?: state.registeredAt),
             "Status received" to time(state.statusAt),
         ),
         "Bluetooth" to listOf(

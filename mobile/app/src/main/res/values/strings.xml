@@ -8,10 +8,9 @@
     <string name="status_active_title">Registered</string>
     <string name="status_active_message">Broadcasting to nearby %1$ss.</string>
     <string name="status_active_silent_message">This phone is registered, but is not broadcasting now.</string>
-    <string name="status_conflict_title">Blocked: duplicate ID</string>
-    <string name="status_conflict_message">Another phone is using this ID. Neither is being logged. Ask the operator to register this phone again.</string>
     <string name="status_replaced_title">No longer registered</string>
     <string name="status_replaced_message">This ID has been retired. Scan a new code to continue.</string>
+    <string name="check_number">Check number %1$s. Compare it with the laptop.</string>
     <string name="status_received">Status received %1$s</string>
 
     <string name="sending_title">Sending ID</string>
@@ -23,6 +22,8 @@
     <string name="broadcast_bluetooth_off">Bluetooth is off. Turn it on to broadcast.</string>
     <string name="broadcast_unsupported">This phone cannot broadcast</string>
     <string name="broadcast_no_permission">Broadcasting needs Bluetooth permission</string>
+
+    <string name="broadcast_no_keys">This phone\'s keys are missing. Scan a new code.</string>
 
     <string name="explain_bluetooth">The Nearby devices permission lets this phone broadcast its ID and receive its status from %1$s.</string>
     <string name="explain_notifications">The notification permission lets the app show that it is broadcasting.</string>

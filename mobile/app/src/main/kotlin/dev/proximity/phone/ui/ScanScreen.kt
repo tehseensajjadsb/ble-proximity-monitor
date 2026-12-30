@@ -32,7 +32,7 @@ import kotlinx.coroutines.delay
 private const val INVALID_MESSAGE_MILLIS = 3_000L
 
 @Composable
-fun ScanScreen(onScanned: (deviceId: String) -> Unit, onCancel: () -> Unit) {
+fun ScanScreen(onScanned: (QrPayload.Registration) -> Unit, onCancel: () -> Unit) {
     val context = LocalContext.current
     var granted by remember { mutableStateOf(context.isGranted(Manifest.permission.CAMERA)) }
     var denied by rememberSaveable { mutableStateOf(false) }
@@ -69,12 +69,12 @@ fun ScanScreen(onScanned: (deviceId: String) -> Unit, onCancel: () -> Unit) {
         if (granted && !cameraFailed) {
             QrCamera(
                 onText = { text ->
-                    val id = QrPayload.parseDeviceId(text)
-                    if (id == null) {
+                    val code = QrPayload.parse(text)
+                    if (code == null) {
                         invalidSightings++
                     } else if (!done) {
                         done = true
-                        onScanned(id)
+                        onScanned(code)
                     }
                 },
                 onFailed = { cameraFailed = true },

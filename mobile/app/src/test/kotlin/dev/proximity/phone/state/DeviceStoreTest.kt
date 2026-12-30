@@ -67,21 +67,24 @@ class DeviceStoreTest {
         return head + tag.copyOf(8)
     }
 
-    private fun DeviceStore.write(onAir: String?, value: ByteArray) = receive(onAir, false, 0, value, "now")
+    private val secret = ByteArray(16)
+
+    private fun DeviceStore.write(value: ByteArray, time: String = "10:00:10") =
+        receive(false, 0, value, "2026-12-30T${time}Z")
 
     private fun at(time: String) = Instant.parse("2026-12-30T${time}Z")
 
     /** A store registered to [first] with the keys of seed 1. */
     private fun registered() = DeviceStore(file, slots).apply {
-        scanned(first, scannedAt)
-        assertTrue(exchanged(first, keys(1)))
-        assertEquals(GattError.SUCCESS, write(first, status(first, keys(1), 1, 1)))
+        scanned(first, secret, scannedAt)
+        assertTrue(exchanged(first, keys(1), "123456"))
+        assertEquals(GattError.SUCCESS, write(status(first, keys(1), 1, 1)))
     }
 
     /** The same, with [second] exchanged with the keys of seed 5 and not yet confirmed. */
     private fun waiting() = registered().apply {
-        scanned(second, scannedAt)
-        assertTrue(exchanged(second, keys(5)))
+        scanned(second, secret, scannedAt)
+        assertTrue(exchanged(second, keys(5), "123456"))
     }
 
     @Test
@@ -99,7 +102,7 @@ class DeviceStoreTest {
     fun anUnfinishedAttemptIsNotSaved() {
         val store = registered()
         val saved = file.content
-        store.scanned(second, scannedAt)
+        store.scanned(second, secret, scannedAt)
         assertEquals(saved, file.content)
         assertEquals(DeviceStatus.WAITING, store.state.value.shownStatus(store.attempt.value, at("10:00:10")))
         assertEquals(DeviceStatus.ACTIVE, store.state.value.status)
@@ -109,12 +112,12 @@ class DeviceStoreTest {
     @Test
     fun anAttemptRunsOutAfterThreeMinutes() {
         val store = registered()
-        store.scanned(second, scannedAt)
+        store.scanned(second, secret, scannedAt)
         store.expireAttempt(at("10:02:59.999"))
         assertEquals(second, store.attempt.value?.deviceId)
         store.expireAttempt(at("10:03:00.000"))
         assertNull(store.attempt.value)
-        assertFalse(store.exchanged(second, keys(5)))
+        assertFalse(store.exchanged(second, keys(5), "123456"))
         assertEquals(1, slots.held.size)
     }
 
@@ -144,13 +147,13 @@ class DeviceStoreTest {
         assertEquals(first, store.state.value.onAir(late))
         assertEquals(DeviceStatus.WAITING, store.state.value.shownStatus(null, late))
 
-        assertEquals(GattError.SUCCESS, store.write(first, status(first, keys(1), 3, 2)))
+        assertEquals(GattError.SUCCESS, store.write(status(first, keys(1), 3, 2), "10:10:00"))
         assertEquals(second, store.state.value.onAir(late))
         assertEquals(DeviceStatus.REPLACED, store.state.value.shownStatus(null, late))
         assertEquals(DeviceStatus.WAITING, store.state.value.shownStatus(null, at("10:02:00")))
         assertNotNull(store.identityKey(second))
 
-        assertEquals(GattError.SUCCESS, store.write(second, status(second, keys(5), 1, 1)))
+        assertEquals(GattError.SUCCESS, store.write(status(second, keys(5), 1, 1), "10:10:00"))
         assertEquals(second, store.state.value.deviceId)
         assertEquals(DeviceStatus.ACTIVE, store.state.value.status)
         assertEquals(setOf(store.state.value.keySlot), slots.held.keys)
@@ -160,18 +163,18 @@ class DeviceStoreTest {
     fun aSecondScanThatFailsEarlyLeavesThePendingKeys() {
         val store = waiting()
         val before = store.state.value
-        store.scanned("000000000002", scannedAt)
+        store.scanned("000000000002", secret, scannedAt)
         store.expireAttempt(at("10:05:00"))
         assertEquals(before, store.state.value)
-        store.write(second, status(second, keys(5), 1, 1))
+        store.write(status(second, keys(5), 1, 1))
         assertEquals(second, store.state.value.deviceId)
     }
 
     @Test
     fun aLaterExchangeReplacesThePendingOne() {
         val store = waiting()
-        store.scanned("000000000002", scannedAt)
-        assertTrue(store.exchanged("000000000002", keys(9)))
+        store.scanned("000000000002", secret, scannedAt)
+        assertTrue(store.exchanged("000000000002", keys(9), "123456"))
         assertEquals("000000000002", store.state.value.pending?.deviceId)
         assertEquals(first, store.state.value.deviceId)
         assertNull(store.identityKey(second))
@@ -182,13 +185,13 @@ class DeviceStoreTest {
     fun aLaterExchangeThatCannotBeSavedKeepsTheEarlierOne() {
         val store = waiting()
         val before = store.state.value
-        store.scanned("000000000002", scannedAt)
+        store.scanned("000000000002", secret, scannedAt)
         file.writeFails = true
-        assertFalse(store.exchanged("000000000002", keys(9)))
+        assertFalse(store.exchanged("000000000002", keys(9), "123456"))
         file.writeFails = false
         assertEquals(before, store.state.value)
         assertEquals(2, slots.held.size)
-        store.write(second, status(second, keys(5), 1, 1))
+        store.write(status(second, keys(5), 1, 1))
         assertEquals(second, store.state.value.deviceId)
     }
 
@@ -199,7 +202,7 @@ class DeviceStoreTest {
         assertEquals(store.state.value, reloaded.state.value)
         assertNotNull(reloaded.identityKey(first))
         assertNotNull(reloaded.identityKey(second))
-        reloaded.write(second, status(second, keys(5), 1, 1))
+        reloaded.write(status(second, keys(5), 1, 1))
         assertEquals(second, reloaded.state.value.deviceId)
     }
 
@@ -218,17 +221,18 @@ class DeviceStoreTest {
     fun aKeyThatCannotBeFetchedOrUsedAsksForARetry() {
         val store = waiting()
         val before = store.state.value
-        val writes = listOf(first to status(first, keys(1), 3, 2), second to status(second, keys(5), 1, 1))
+        // The old ID is on air after 3 minutes, and the new one once the old is replaced.
+        val writes = listOf("10:10:00" to status(first, keys(1), 3, 2), "10:00:10" to status(second, keys(5), 1, 1))
         val held = slots.held.toMap()
         slots.held.clear()
-        for ((id, value) in writes) assertEquals(GattError.UNLIKELY_ERROR, store.write(id, value))
+        for ((time, value) in writes) assertEquals(GattError.UNLIKELY_ERROR, store.write(value, time))
         slots.held.putAll(held)
         slots.unusable = true
-        for ((id, value) in writes) assertEquals(GattError.UNLIKELY_ERROR, store.write(id, value))
+        for ((time, value) in writes) assertEquals(GattError.UNLIKELY_ERROR, store.write(value, time))
         assertEquals(before, store.state.value)
 
         slots.unusable = false
-        for ((id, value) in writes) assertEquals(GattError.SUCCESS, store.write(id, value))
+        for ((time, value) in writes) assertEquals(GattError.SUCCESS, store.write(value, time))
         assertEquals(second, store.state.value.deviceId)
     }
 
@@ -236,19 +240,18 @@ class DeviceStoreTest {
     fun aStatusIsCheckedOnlyAgainstTheIdOnAir() {
         val store = waiting()
         val before = store.state.value
-        for (write in listOf(
-            second to status(second, keys(1), 1, 9),
-            first to status(second, keys(5), 1, 9),
-            second to status(first, keys(1), 3, 9),
-            null to status(first, keys(1), 3, 9),
-        )) assertEquals(GattError.SUCCESS, store.write(write.first, write.second))
+        for ((time, value) in listOf(
+            "10:00:10" to status(second, keys(1), 1, 9),
+            "10:00:10" to status(first, keys(1), 3, 9),
+            "10:10:00" to status(second, keys(5), 1, 9),
+        )) assertEquals(GattError.SUCCESS, store.write(value, time))
         assertEquals(before, store.state.value)
     }
 
     @Test
     fun aSignedReplacedForThePendingIdMakesItCurrentAndReplaced() {
         val store = waiting()
-        assertEquals(GattError.SUCCESS, store.write(second, status(second, keys(5), 3, 4)))
+        assertEquals(GattError.SUCCESS, store.write(status(second, keys(5), 3, 4)))
         val state = store.state.value
         assertEquals(second, state.deviceId)
         assertEquals(DeviceStatus.REPLACED, state.status)
@@ -262,20 +265,20 @@ class DeviceStoreTest {
     fun scanningThePendingIdAgainStartsAnAttemptAndKeepsItsKeys() {
         val store = waiting()
         val before = store.state.value
-        store.scanned(second, scannedAt)
+        store.scanned(second, secret, scannedAt)
         assertEquals(second, store.attempt.value?.deviceId)
         assertEquals(before, store.state.value)
         assertEquals(2, slots.held.size)
-        assertTrue(store.exchanged(second, keys(9)))
+        assertTrue(store.exchanged(second, keys(9), "123456"))
         assertEquals(2, slots.held.size)
-        store.write(second, status(second, keys(9), 1, 1))
+        store.write(status(second, keys(9), 1, 1))
         assertEquals(second, store.state.value.deviceId)
     }
 
     @Test
     fun cancelDropsTheAttemptFirstAndThenThePendingOne() {
         val store = waiting()
-        store.scanned("000000000002", scannedAt)
+        store.scanned("000000000002", secret, scannedAt)
         store.cancel()
         assertNull(store.attempt.value)
         assertEquals(second, store.state.value.pending?.deviceId)
@@ -288,10 +291,10 @@ class DeviceStoreTest {
     fun anOldCounterAndAForgedTagChangeNothingAndAreAcknowledged() {
         val store = registered()
         val before = store.state.value
-        assertEquals(GattError.SUCCESS, store.write(first, status(first, keys(1), 3, 1)))
-        assertEquals(GattError.SUCCESS, store.write(first, status(first, keys(9), 3, 2)))
-        assertEquals(GattError.INVALID_ATTRIBUTE_LENGTH, store.write(first, ByteArray(2)))
-        assertEquals(GattError.INVALID_ATTRIBUTE_LENGTH, store.write(null, ByteArray(2)))
+        assertEquals(GattError.SUCCESS, store.write(status(first, keys(1), 3, 1)))
+        assertEquals(GattError.SUCCESS, store.write(status(first, keys(9), 3, 2)))
+        assertEquals(GattError.INVALID_ATTRIBUTE_LENGTH, store.write(ByteArray(2)))
+        assertEquals(GattError.INVALID_ATTRIBUTE_LENGTH, DeviceStore(FakeFile(), slots).write(ByteArray(2)))
         assertEquals(before, store.state.value)
     }
 
@@ -300,7 +303,7 @@ class DeviceStoreTest {
         val store = waiting()
         val before = store.state.value
         file.writeFails = true
-        assertEquals(GattError.UNLIKELY_ERROR, store.write(second, status(second, keys(5), 1, 1)))
+        assertEquals(GattError.UNLIKELY_ERROR, store.write(status(second, keys(5), 1, 1)))
         assertEquals(before, store.state.value)
         assertEquals(2, slots.held.size)
     }

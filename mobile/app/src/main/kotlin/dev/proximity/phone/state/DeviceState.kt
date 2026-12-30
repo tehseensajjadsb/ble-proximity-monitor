@@ -35,8 +35,8 @@ data class Pending(
     val statusCounter: Long = 0,
 )
 
-/** A scanned code whose key exchange is not finished. Never stored. */
-data class Attempt(val deviceId: String, val scannedAt: String)
+/** A scanned code whose key exchange is not finished. Never stored: [secret] is the code's S. */
+class Attempt(val deviceId: String, val scannedAt: String, val secret: ByteArray)
 
 /**
  * The contents of state.json in version 2 (section 6). [status], [statusCounter] and [keySlot]
@@ -117,7 +117,8 @@ data class DeviceState(
 
     companion object {
         private val CODE_TIME: Duration = Duration.ofMinutes(2)
-        private val ATTEMPT_TIME: Duration = Duration.ofMinutes(3)
+        const val ATTEMPT_MILLIS = 3 * 60_000L
+        private val ATTEMPT_TIME: Duration = Duration.ofMillis(ATTEMPT_MILLIS)
 
         // Either direction, so that a clock set back cannot keep a scan young.
         private fun age(scannedAt: String, now: Instant) =

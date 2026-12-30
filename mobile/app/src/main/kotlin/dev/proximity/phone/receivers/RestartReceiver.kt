@@ -7,8 +7,8 @@ import dev.proximity.phone.R
 import dev.proximity.phone.service.BroadcastService
 import dev.proximity.phone.service.alert
 import dev.proximity.phone.service.hasBluetoothPermissions
+import dev.proximity.phone.state.DeviceStore
 import dev.proximity.phone.state.EventLog
-import dev.proximity.phone.state.StateStore
 
 /**
  * Restarts broadcasting after a reboot or an app update. After a reboot Android delivers this
@@ -22,7 +22,7 @@ class RestartReceiver : BroadcastReceiver() {
             Intent.ACTION_MY_PACKAGE_REPLACED -> "an app update"
             else -> return
         }
-        val state = StateStore.get(context)?.state?.value
+        val state = DeviceStore.get(context)?.state?.value
         if (state == null) {
             EventLog.add(context, "after $reason: the saved state cannot be read")
             context.alert(R.string.broadcast_refused)

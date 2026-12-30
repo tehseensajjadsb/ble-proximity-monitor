@@ -36,6 +36,11 @@ class Handover<H : Any>(
     /** True while an advertisement that did start has not been stopped. */
     val isActive: Boolean get() = active != null
 
+    val isStarting: Boolean get() = pending != null
+
+    /** The advertisement on air, unless a replacement for it is on its way. */
+    val settled: H? get() = active.takeIf { pending == null }
+
     /** Throws whatever [Radio.start] throws, leaving any running advertisement alone. */
     fun start() {
         dropPending()

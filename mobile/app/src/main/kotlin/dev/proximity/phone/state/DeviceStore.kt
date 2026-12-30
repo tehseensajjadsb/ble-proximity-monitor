@@ -1,5 +1,6 @@
 package dev.proximity.phone.state
 
+import android.content.Context
 import dev.proximity.phone.protocol.DeviceKeys
 import dev.proximity.phone.protocol.GattError
 import dev.proximity.phone.protocol.Hmac
@@ -27,12 +28,17 @@ class DeviceStore(private val file: StateFile, private val keys: KeySlots) {
     /** A scan whose key exchange is not finished. It does not outlive the process. */
     val attempt: StateFlow<Attempt?> = mutableAttempt.asStateFlow()
 
+    private val mutableCheckNumber = MutableStateFlow<String?>(null)
+
+    /** The number of the last finished exchange, to be shown while its registration waits. */
+    val checkNumber: StateFlow<String?> = mutableCheckNumber.asStateFlow()
+
     /** The key for [deviceId]'s identity frames, current or pending. */
     fun identityKey(deviceId: String): Hmac? = slotOf(deviceId)?.let(keys::adv)
 
     /** A scanned code. Nothing saved changes, so failing from here on loses nothing. */
     @Synchronized
-    fun scanned(deviceId: String, now: String): Boolean {
+    fun scanned(deviceId: String, secret: ByteArray, now: String): Boolean {
         require(IdentityFrame.isDeviceId(deviceId)) { "not a device ID" }
         val state = mutableState.value
         // The pending ID may be scanned again, to retry an exchange the desktop never finished.
@@ -40,7 +46,7 @@ class DeviceStore(private val file: StateFile, private val keys: KeySlots) {
         val held = state.deviceId == deviceId && state.pending?.deviceId != deviceId &&
             slotOf(deviceId) != null
         if (held) return publish(state.copy(broadcastEnabled = true))
-        mutableAttempt.value = Attempt(deviceId, now)
+        mutableAttempt.value = Attempt(deviceId, now, secret)
         return true
     }
 
@@ -56,7 +62,7 @@ class DeviceStore(private val file: StateFile, private val keys: KeySlots) {
      * before showing the check number; false means it must not be shown.
      */
     @Synchronized
-    fun exchanged(deviceId: String, derived: DeviceKeys): Boolean {
+    fun exchanged(deviceId: String, derived: DeviceKeys, checkNumber: String): Boolean {
         val attempt = mutableAttempt.value?.takeIf { it.deviceId == deviceId } ?: return false
         val before = mutableState.value
         val slot = before.freeSlot
@@ -65,6 +71,7 @@ class DeviceStore(private val file: StateFile, private val keys: KeySlots) {
             return false
         }
         before.pending?.let { keys.delete(it.keySlot) }
+        mutableCheckNumber.value = checkNumber
         mutableAttempt.value = null
         return true
     }
@@ -86,15 +93,16 @@ class DeviceStore(private val file: StateFile, private val keys: KeySlots) {
     }
 
     /**
-     * A write to the status characteristic while [onAirId] is being broadcast, returning the
-     * ATT result to answer with. It is checked against that ID's key and counter only.
+     * A write to the status characteristic, returning the ATT result to answer with. It is
+     * checked against the key and counter of the ID that the saved state puts on air at [now].
      */
     @Synchronized
-    fun receive(onAirId: String?, preparedWrite: Boolean, offset: Int, value: ByteArray, now: String): Int {
+    fun receive(preparedWrite: Boolean, offset: Int, value: ByteArray, now: String): Int {
         SignedStatus.shapeError(preparedWrite, offset, value)?.let { return it }
         val state = mutableState.value
-        val pending = state.pending?.takeIf { it.deviceId == onAirId }
-        val id = pending?.deviceId ?: state.deviceId?.takeIf { it == onAirId } ?: return GattError.SUCCESS
+        val onAir = state.onAir(Instant.parse(now)) ?: return GattError.SUCCESS
+        val pending = state.pending?.takeIf { it.deviceId == onAir }
+        val id = pending?.deviceId ?: onAir
         // The write is for an ID of ours, so a key fault must not look like delivery.
         val key = keys.status(pending?.keySlot ?: state.keySlot) ?: return GattError.UNLIKELY_ERROR
         val counter = pending?.statusCounter ?: state.statusCounter
@@ -163,5 +171,20 @@ class DeviceStore(private val file: StateFile, private val keys: KeySlots) {
         true
     } catch (_: IOException) {
         false
+    }
+
+    companion object {
+        @Volatile
+        private var instance: DeviceStore? = null
+
+        /** Null if the saved state cannot be read just now. The next call tries again. */
+        fun get(context: Context): DeviceStore? = instance ?: synchronized(this) {
+            instance ?: try {
+                DeviceStore(AtomicStateFile(context.applicationContext.noBackupFilesDir), AndroidKeySlots())
+                    .also { instance = it }
+            } catch (_: IOException) {
+                null
+            }
+        }
     }
 }

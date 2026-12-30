@@ -29,9 +29,10 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import dev.proximity.phone.R
+import dev.proximity.phone.protocol.QrPayload
 import dev.proximity.phone.service.BroadcastService
 import dev.proximity.phone.service.hasBluetoothPermissions
-import dev.proximity.phone.state.StateStore
+import dev.proximity.phone.state.DeviceStore
 import dev.proximity.phone.state.utcNow
 
 class MainActivity : ComponentActivity() {
@@ -56,13 +57,16 @@ fun AppTheme(content: @Composable () -> Unit) {
 @Composable
 private fun App() {
     val context = LocalContext.current
-    val store = remember { StateStore.get(context) }
+    val store = remember { DeviceStore.get(context) }
     if (store == null) {
         Text(stringResource(R.string.state_unreadable), Modifier.safeDrawingPadding().padding(20.dp))
         return
     }
-    var scanning by rememberSaveable { mutableStateOf(store.state.value.deviceId == null) }
-    var toReplace by rememberSaveable { mutableStateOf<String?>(null) }
+    var scanning by rememberSaveable {
+        mutableStateOf(store.state.value.run { deviceId == null && pending == null })
+    }
+    // Holds the code's secret, so it is not saved with the activity.
+    var toReplace by remember { mutableStateOf<QrPayload.Registration?>(null) }
     var explaining by rememberSaveable { mutableStateOf(false) }
     var saveFailed by rememberSaveable { mutableStateOf(false) }
     var refused by rememberSaveable { mutableStateOf(false) }
@@ -73,18 +77,20 @@ private fun App() {
     // Broadcasting needs no button: a phone with an ID starts whenever the app is on screen,
     // which also covers coming back from allowing the permission. The service waits for Bluetooth.
     LifecycleResumeEffect(Unit) {
-        if (store.state.value.deviceId != null && context.hasBluetoothPermissions()) {
+        val state = store.state.value
+        val something = state.deviceId != null || state.pending != null || store.attempt.value != null
+        if (something && context.hasBluetoothPermissions()) {
             BroadcastService.start(context)
         }
         onPauseOrDispose {}
     }
 
-    fun register(deviceId: String) {
-        if (!store.update { it.registered(deviceId, utcNow()) }) {
+    fun register(code: QrPayload.Registration) {
+        if (!store.scanned(code.deviceId, code.secret, utcNow())) {
             saveFailed = true
             return
         }
-        // Broadcast the new ID at once if possible, whatever happens to the dialog.
+        // Start registering at once if possible, whatever happens to the dialog.
         if (context.hasBluetoothPermissions()) BroadcastService.start(context)
         if (context.missingPermissions().isNotEmpty()) explaining = true
         askBattery = !context.isExemptFromBatteryOptimisation()
@@ -96,7 +102,8 @@ private fun App() {
             onScanned = {
                 scanning = false
                 // Only a different ID replaces anything.
-                if (store.state.value.deviceId.let { held -> held == null || held == it }) {
+                val state = store.state.value
+                if (state.deviceId == null || it.deviceId in listOf(state.deviceId, state.pending?.deviceId)) {
                     register(it)
                 } else {
                     toReplace = it
@@ -115,7 +122,7 @@ private fun App() {
         )
     }
 
-    toReplace?.let { deviceId ->
+    toReplace?.let { code ->
         AlertDialog(
             onDismissRequest = { toReplace = null },
             title = { Text(stringResource(R.string.replace_title)) },
@@ -123,7 +130,7 @@ private fun App() {
             confirmButton = {
                 DialogButton(stringResource(R.string.replace_confirm), {
                     toReplace = null
-                    register(deviceId)
+                    register(code)
                 })
             },
             dismissButton = {

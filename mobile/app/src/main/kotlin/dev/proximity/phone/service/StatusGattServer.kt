@@ -12,11 +12,12 @@ import android.bluetooth.BluetoothProfile
 import android.content.Context
 import android.os.Handler
 import dev.proximity.phone.protocol.GattError
+import dev.proximity.phone.protocol.PairingExchange
 import dev.proximity.phone.protocol.Protocol
-import dev.proximity.phone.protocol.StatusWrite
+import dev.proximity.phone.protocol.Reply
 
 /**
- * The GATT server of section 4.5. Android calls back on its own threads, so every callback is
+ * The GATT server of sections 4.5 and 4.6. Android calls back on its own threads, so every callback is
  * moved to [handler], and ignored once [close] has been called.
  */
 @SuppressLint("MissingPermission") // The service checks permissions before using this.
@@ -29,17 +30,23 @@ class StatusGattServer(
         fun onServiceAdded(success: Boolean)
 
         /**
-         * Must save an accepted status before returning; the response is sent afterwards.
-         * Returns false if it could not be saved.
+         * A write to the status characteristic. Must save an accepted status before returning
+         * the ATT result, which is sent afterwards.
          */
-        fun onStatusWrite(write: StatusWrite, value: ByteArray): Boolean
+        fun onStatusWrite(preparedWrite: Boolean, offset: Int, value: ByteArray): Int
+
+        /** Null unless a scanned code is being registered. */
+        fun pairing(): PairingExchange?
 
         fun onConnected()
 
-        fun onDisconnected()
+        fun onDisconnected(peer: String)
     }
 
     private var server: BluetoothGattServer? = null
+
+    // What each connection has agreed to; 23 until it says otherwise.
+    private val mtus = HashMap<String, Int>()
 
     private val callback = object : BluetoothGattServerCallback() {
         override fun onServiceAdded(status: Int, service: BluetoothGattService) = whileOpen {
@@ -49,8 +56,15 @@ class StatusGattServer(
         override fun onConnectionStateChange(device: BluetoothDevice, status: Int, newState: Int) = whileOpen {
             when (newState) {
                 BluetoothProfile.STATE_CONNECTED -> listener.onConnected()
-                BluetoothProfile.STATE_DISCONNECTED -> listener.onDisconnected()
+                BluetoothProfile.STATE_DISCONNECTED -> {
+                    mtus.remove(device.address)
+                    listener.onDisconnected(device.address)
+                }
             }
+        }
+
+        override fun onMtuChanged(device: BluetoothDevice, mtu: Int) = whileOpen {
+            mtus[device.address] = mtu
         }
 
         override fun onCharacteristicWriteRequest(
@@ -64,15 +78,19 @@ class StatusGattServer(
         ) {
             val bytes = value?.copyOf() ?: ByteArray(0)
             whileOpen {
-                val error = if (characteristic.uuid != Protocol.STATUS_CHARACTERISTIC_UUID) {
-                    GattError.WRITE_NOT_PERMITTED
-                } else {
-                    val write = StatusWrite.evaluate(preparedWrite, offset, bytes)
-                    val saved = listener.onStatusWrite(write, bytes)
-                    (write as? StatusWrite.Rejected)?.error
-                        ?: if (saved) GattError.SUCCESS else GattError.UNLIKELY_ERROR
+                val reply = when (characteristic.uuid) {
+                    Protocol.STATUS_CHARACTERISTIC_UUID ->
+                        Reply(listener.onStatusWrite(preparedWrite, offset, bytes))
+                    Protocol.PAIR_CHARACTERISTIC_UUID -> listener.pairing()?.let {
+                        if (preparedWrite) {
+                            it.prepare(device.address, offset, bytes)
+                        } else {
+                            it.write(device.address, offset, bytes)
+                        }
+                    } ?: Reply(GattError.WRITE_NOT_PERMITTED)
+                    else -> Reply(GattError.WRITE_NOT_PERMITTED)
                 }
-                if (responseNeeded) respond(device, requestId, error, offset)
+                if (responseNeeded) respond(device, requestId, reply, offset)
             }
         }
 
@@ -81,10 +99,17 @@ class StatusGattServer(
             requestId: Int,
             offset: Int,
             characteristic: BluetoothGattCharacteristic,
-        ) = whileOpen { respond(device, requestId, GattError.READ_NOT_PERMITTED, offset) }
+        ) = whileOpen {
+            val exchange = listener.pairing().takeIf { characteristic.uuid == Protocol.PAIR_CHARACTERISTIC_UUID }
+            val reply = exchange?.read(device.address, offset, mtus[device.address] ?: DEFAULT_MTU)
+                ?: Reply(GattError.READ_NOT_PERMITTED)
+            respond(device, requestId, reply, offset)
+        }
 
         override fun onExecuteWrite(device: BluetoothDevice, requestId: Int, execute: Boolean) = whileOpen {
-            respond(device, requestId, GattError.REQUEST_NOT_SUPPORTED, 0)
+            val reply = listener.pairing()?.execute(device.address, execute)
+                ?: Reply(GattError.REQUEST_NOT_SUPPORTED)
+            respond(device, requestId, reply, 0)
         }
     }
 
@@ -104,6 +129,13 @@ class StatusGattServer(
                 BluetoothGattCharacteristic.PERMISSION_WRITE,
             ),
         )
+        service.addCharacteristic(
+            BluetoothGattCharacteristic(
+                Protocol.PAIR_CHARACTERISTIC_UUID,
+                BluetoothGattCharacteristic.PROPERTY_READ or BluetoothGattCharacteristic.PROPERTY_WRITE,
+                BluetoothGattCharacteristic.PERMISSION_READ or BluetoothGattCharacteristic.PERMISSION_WRITE,
+            ),
+        )
         return opened.addService(service)
     }
 
@@ -113,11 +145,15 @@ class StatusGattServer(
         runCatching { closing.close() }
     }
 
-    private fun respond(device: BluetoothDevice, requestId: Int, error: Int, offset: Int) {
-        runCatching { server?.sendResponse(device, requestId, error, offset, null) }
+    private fun respond(device: BluetoothDevice, requestId: Int, reply: Reply, offset: Int) {
+        runCatching { server?.sendResponse(device, requestId, reply.error, offset, reply.value) }
     }
 
     private fun whileOpen(action: () -> Unit) {
         handler.post { if (server != null) action() }
+    }
+
+    private companion object {
+        const val DEFAULT_MTU = 23
     }
 }
