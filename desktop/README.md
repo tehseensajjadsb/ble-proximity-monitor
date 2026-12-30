@@ -74,6 +74,13 @@ If something differs, send back the terminal output and what the screens show.
 npm run check && npm test
 ```
 
+## Day and night mode
+
+The app follows the system's light or dark setting until the button at the top
+right is used. The choice is then remembered in the webview's local storage, not
+in the database, and also applies to the title bar. All sizes are in `rem`, so
+the root font size in `src/app.css` scales the whole UI.
+
 ## The tray and quitting
 
 - Closing the window hides it and scanning continues. **Open** in the tray menu,

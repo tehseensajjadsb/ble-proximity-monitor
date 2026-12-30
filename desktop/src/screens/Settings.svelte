@@ -33,7 +33,7 @@
 <h1>Settings</h1>
 <div class="columns">
   {#if form}
-    <form onsubmit={save} oninput={() => (saved = false)}>
+    <form class="card" onsubmit={save} oninput={() => (saved = false)}>
       {#each fields as field (field.key)}
         <label class="field">{field.label}
           <input type="number" step="1" min={field.min} max={field.max} required bind:value={form[field.key]} />

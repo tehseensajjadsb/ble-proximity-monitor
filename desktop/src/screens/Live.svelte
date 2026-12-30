@@ -21,17 +21,19 @@
 {#if rows.length === 0}
   <p class="empty">No users yet. Add one on the Users screen.</p>
 {:else}
-  <table>
-    <thead><tr><th>Name</th><th>State</th><th>Signal</th><th>Last heard</th></tr></thead>
-    <tbody>
-      {#each rows as row (row.userId)}
-        <tr class={row.state}>
-          <td>{row.name}</td>
-          <td><span class="badge {row.state}">{labels[row.state]}</span></td>
-          <td class="number">{signal(row.rssi)}</td>
-          <td>{localTime(row.lastHeard)}</td>
-        </tr>
-      {/each}
-    </tbody>
-  </table>
+  <div class="table">
+    <table>
+      <thead><tr><th>Name</th><th>State</th><th>Signal</th><th>Last heard</th></tr></thead>
+      <tbody>
+        {#each rows as row (row.userId)}
+          <tr class={row.state}>
+            <td>{row.name}</td>
+            <td><span class="badge {row.state}">{labels[row.state]}</span></td>
+            <td class="number">{signal(row.rssi)}</td>
+            <td>{localTime(row.lastHeard)}</td>
+          </tr>
+        {/each}
+      </tbody>
+    </table>
+  </div>
 {/if}

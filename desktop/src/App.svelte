@@ -3,6 +3,7 @@
   import branding from '../branding.json';
   import { api, type ScanState } from './lib/api';
   import { app, clearErrors, load, refresh } from './lib/refresh.svelte';
+  import { theme, toggleTheme } from './lib/theme.svelte';
   import Alerts from './screens/Alerts.svelte';
   import History from './screens/History.svelte';
   import Live from './screens/Live.svelte';
@@ -49,17 +50,22 @@
     <p>Fix the cause, for example by freeing disk space, then quit and open the app again.</p>
   </main>
 {:else}
-<nav>
+<header class="topbar">
   <div class="brand">
-    <strong>{branding.appName}</strong>
-    <small>{branding.subtitle}</small>
+    <div>
+      <strong>{branding.appName}</strong>
+      <small>{branding.subtitle}</small>
+    </div>
+    <button class="theme" onclick={toggleTheme}>{theme.current === 'night' ? '☀ Day mode' : '☾ Night mode'}</button>
   </div>
-  {#each screens as name (name)}
-    {#if name !== 'Simulator' || simulator}
-      <button aria-current={screen === name ? 'page' : undefined} onclick={() => ((screen = name), clearErrors())}>{name}</button>
-    {/if}
-  {/each}
-</nav>
+  <nav>
+    {#each screens as name (name)}
+      {#if name !== 'Simulator' || simulator}
+        <button aria-current={screen === name ? 'page' : undefined} onclick={() => ((screen = name), clearErrors())}>{name}</button>
+      {/if}
+    {/each}
+  </nav>
+</header>
 <main>
   {#if scan !== 'scanning'}
     <p class="banner" role="alert">⚠ {problems[scan]}</p>

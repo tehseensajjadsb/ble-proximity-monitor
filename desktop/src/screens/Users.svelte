@@ -101,20 +101,22 @@
       <button class="danger" disabled={!live(user)} onclick={() => (blocking = user)}>Block now</button>
     </header>
     {#if user.devices.length > 0}
-      <table>
-        <thead><tr><th>ID</th><th>Status</th><th>Created</th><th>Last seen</th><th>Blacklisted</th></tr></thead>
-        <tbody>
-          {#each user.devices as device (device.id)}
-            <tr>
-              <td><code>{device.id}</code></td>
-              <td>{labels[device.status]}</td>
-              <td>{localTime(device.createdAt)}</td>
-              <td>{localTime(device.lastSeenAt)}</td>
-              <td>{localTime(device.blacklistedAt)}</td>
-            </tr>
-          {/each}
-        </tbody>
-      </table>
+      <div class="table">
+        <table>
+          <thead><tr><th>ID</th><th>Status</th><th>Created</th><th>Last seen</th><th>Blacklisted</th></tr></thead>
+          <tbody>
+            {#each user.devices as device (device.id)}
+              <tr>
+                <td><code>{device.id}</code></td>
+                <td>{labels[device.status]}</td>
+                <td>{localTime(device.createdAt)}</td>
+                <td>{localTime(device.lastSeenAt)}</td>
+                <td>{localTime(device.blacklistedAt)}</td>
+              </tr>
+            {/each}
+          </tbody>
+        </table>
+      </div>
     {/if}
   </section>
 {/each}
@@ -154,7 +156,7 @@
     <p>Its ID is blacklisted for good. The phone needs a new code to work again.</p>
     <div class="actions">
       <button onclick={() => (blocking = null)}>Cancel</button>
-      <button class="danger" onclick={block}>Block now</button>
+      <button class="danger solid" onclick={block}>Block now</button>
     </div>
   </Modal>
 {/if}

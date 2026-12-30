@@ -46,20 +46,22 @@
 {#if visits.length === 0}
   <p class="empty">No visits to show.</p>
 {:else}
-  <table>
-    <thead><tr><th>User</th><th>Entered</th><th>Left</th><th>Duration</th><th>Status</th></tr></thead>
-    <tbody>
-      {#each visits as visit (visit.userId + visit.entered)}
-        <tr>
-          <td>{visit.name}</td>
-          <td>{localTime(visit.entered)}</td>
-          <td>{localTime(visit.left)}</td>
-          <td class="number">{duration(visit.entered, visit.left, app.now)}</td>
-          <td>{labels[visit.status]}</td>
-        </tr>
-      {/each}
-    </tbody>
-  </table>
+  <div class="table">
+    <table>
+      <thead><tr><th>User</th><th>Entered</th><th>Left</th><th>Duration</th><th>Status</th></tr></thead>
+      <tbody>
+        {#each visits as visit (visit.userId + visit.entered)}
+          <tr>
+            <td>{visit.name}</td>
+            <td>{localTime(visit.entered)}</td>
+            <td>{localTime(visit.left)}</td>
+            <td class="number">{duration(visit.entered, visit.left, app.now)}</td>
+            <td>{labels[visit.status]}</td>
+          </tr>
+        {/each}
+      </tbody>
+    </table>
+  </div>
   <!-- One request returns at most 500 rows, one of them the look-ahead. -->
   {#if more && shown < 450}
     <button onclick={() => (shown += PAGE)}>Show more</button>

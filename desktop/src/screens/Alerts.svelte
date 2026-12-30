@@ -26,19 +26,21 @@
 {#if alerts.length === 0}
   <p class="empty">No alerts.</p>
 {:else}
-  <table>
-    <thead><tr><th>Time</th><th>What happened</th><th>User</th><th>ID</th></tr></thead>
-    <tbody>
-      {#each alerts as alert (alert.kind + alert.deviceId + alert.at)}
-        <tr>
-          <td>{localTime(alert.at)}</td>
-          <td>{labels[alert.kind]}</td>
-          <td>{alert.name}</td>
-          <td><code>{alert.deviceId}</code></td>
-        </tr>
-      {/each}
-    </tbody>
-  </table>
+  <div class="table">
+    <table>
+      <thead><tr><th>Time</th><th>What happened</th><th>User</th><th>ID</th></tr></thead>
+      <tbody>
+        {#each alerts as alert (alert.kind + alert.deviceId + alert.at)}
+          <tr>
+            <td>{localTime(alert.at)}</td>
+            <td>{labels[alert.kind]}</td>
+            <td>{alert.name}</td>
+            <td><code>{alert.deviceId}</code></td>
+          </tr>
+        {/each}
+      </tbody>
+    </table>
+  </div>
   <div class="filters">
     {#if offset > 0}<button onclick={() => (offset -= PAGE)}>Newer</button>{/if}
     {#if older}<button onclick={() => (offset += PAGE)}>Older</button>{/if}
