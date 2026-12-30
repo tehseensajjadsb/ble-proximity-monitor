@@ -153,8 +153,10 @@ Silicon) and Windows 10 or later.
 
 ```sh
 npm install
-npm run tauri build
+scripts/build-release.sh   # macOS; leaves your folder names out of the app
 ```
+
+On Windows, use `npm run tauri build`; the script has not been tried there.
 
 The results are in `src-tauri/target/release/bundle/`.
 
