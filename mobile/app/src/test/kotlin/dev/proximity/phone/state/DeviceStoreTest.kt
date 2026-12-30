@@ -34,6 +34,9 @@ class DeviceStoreTest {
     private class FakeSlots : KeySlots {
         val held = mutableMapOf<KeySlot, DeviceKeys>()
 
+        /** The keys can be fetched but not used, as a failing Keystore may behave. */
+        var unusable = false
+
         override fun put(slot: KeySlot, keys: DeviceKeys): Boolean {
             held[slot] = keys
             return true
@@ -41,7 +44,8 @@ class DeviceStoreTest {
 
         override fun adv(slot: KeySlot) = held[slot]?.let { Hmac.of(it.adv) }
 
-        override fun status(slot: KeySlot) = held[slot]?.let { Hmac.of(it.status) }
+        override fun status(slot: KeySlot) =
+            held[slot]?.let { if (unusable) Hmac { null } else Hmac.of(it.status) }
 
         override fun delete(slot: KeySlot) {
             held.remove(slot)
@@ -59,7 +63,7 @@ class DeviceStoreTest {
     private fun status(id: String, keys: DeviceKeys, code: Int, counter: Int): ByteArray {
         val head = ByteBuffer.allocate(6).put(2).put(code.toByte()).putInt(counter).array()
         val idBytes = ByteArray(6) { id.substring(2 * it, 2 * it + 2).toInt(16).toByte() }
-        val tag = Hmac.of(keys.status).sign("proximity/2 status".toByteArray() + idBytes + head)
+        val tag = Hmac.of(keys.status).sign("proximity/2 status".toByteArray() + idBytes + head)!!
         return head + tag.copyOf(8)
     }
 
@@ -207,6 +211,25 @@ class DeviceStoreTest {
         assertEquals(second, DeviceStore(file, slots).state.value.pending?.deviceId)
         slots.held.putAll(held)
         assertNotNull(DeviceStore(file, slots).identityKey(second))
+    }
+
+    /** An error makes the desktop send again; success would lose the status for good. */
+    @Test
+    fun aKeyThatCannotBeFetchedOrUsedAsksForARetry() {
+        val store = waiting()
+        val before = store.state.value
+        val writes = listOf(first to status(first, keys(1), 3, 2), second to status(second, keys(5), 1, 1))
+        val held = slots.held.toMap()
+        slots.held.clear()
+        for ((id, value) in writes) assertEquals(GattError.UNLIKELY_ERROR, store.write(id, value))
+        slots.held.putAll(held)
+        slots.unusable = true
+        for ((id, value) in writes) assertEquals(GattError.UNLIKELY_ERROR, store.write(id, value))
+        assertEquals(before, store.state.value)
+
+        slots.unusable = false
+        for ((id, value) in writes) assertEquals(GattError.SUCCESS, store.write(id, value))
+        assertEquals(second, store.state.value.deviceId)
     }
 
     @Test

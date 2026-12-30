@@ -91,9 +91,11 @@ class DeviceStore(private val file: StateFile, private val keys: KeySlots) {
         val state = mutableState.value
         val pending = state.pending?.takeIf { it.deviceId == onAirId }
         val id = pending?.deviceId ?: state.deviceId?.takeIf { it == onAirId } ?: return GattError.SUCCESS
-        val key = keys.status(pending?.keySlot ?: state.keySlot) ?: return GattError.SUCCESS
+        // The write is for an ID of ours, so a key fault must not look like delivery.
+        val key = keys.status(pending?.keySlot ?: state.keySlot) ?: return GattError.UNLIKELY_ERROR
         val counter = pending?.statusCounter ?: state.statusCounter
         val result = SignedStatus.evaluate(preparedWrite, offset, value, id, key, counter)
+        if (result == SignedStatus.Unverifiable) return GattError.UNLIKELY_ERROR
         if (result !is SignedStatus.Accepted) return GattError.SUCCESS
         return when {
             pending == null -> answer(publish(state.withStatus(result, now)))

@@ -17,6 +17,9 @@ sealed interface SignedStatus {
 
     data class Rejected(val error: Int) : SignedStatus
 
+    /** The key could not be used, so nothing is known about the write. The desktop should retry. */
+    data object Unverifiable : SignedStatus
+
     companion object {
         private const val VERSION: Byte = 0x02
         private const val LENGTH = 14
@@ -41,9 +44,8 @@ sealed interface SignedStatus {
             lastCounter: Long,
         ): SignedStatus {
             shapeError(preparedWrite, offset, value)?.let { return Rejected(it) }
-            val expected = statusKey.sign(
-                ascii("proximity/2 status") + Frames.idBytes(deviceId) + value.copyOf(SIGNED),
-            ).copyOf(TAG_LENGTH)
+            val signed = ascii("proximity/2 status") + Frames.idBytes(deviceId) + value.copyOf(SIGNED)
+            val expected = statusKey.sign(signed)?.copyOf(TAG_LENGTH) ?: return Unverifiable
             if (!sameBytes(value.copyOfRange(SIGNED, LENGTH), expected)) return Ignored
             if (value[0] != VERSION) return Ignored
             val status = SignedMasterStatus.entries.firstOrNull { it.code == value[1] } ?: return Ignored

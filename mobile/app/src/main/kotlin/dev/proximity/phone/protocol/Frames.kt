@@ -10,10 +10,11 @@ object Frames {
 
     fun slot(unixSeconds: Long): Long = Math.floorDiv(unixSeconds, SLOT_SECONDS)
 
-    fun identity(deviceId: String, adv: Hmac, slot: Long): UUID {
+    /** Null if the key cannot be used just now. */
+    fun identity(deviceId: String, adv: Hmac, slot: Long): UUID? {
         require(slot in 0..0xFFFF_FFFFL) { "the slot does not fit in 4 bytes" }
         val slotBytes = ByteBuffer.allocate(4).putInt(slot.toInt()).array()
-        val code = adv.sign(ascii("proximity/2 adv") + idBytes(deviceId) + slotBytes)
+        val code = adv.sign(ascii("proximity/2 adv") + idBytes(deviceId) + slotBytes) ?: return null
         return frame(Protocol.FRAME_TYPE_IDENTITY, deviceId, code)
     }
 

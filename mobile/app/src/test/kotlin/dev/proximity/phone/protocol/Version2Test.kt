@@ -78,7 +78,7 @@ class Version2Test {
         val pairing = pairing()
         val offCurve = masterPub.flipped(511)
         val tag = Hmac.of(secret)
-            .sign(ascii("proximity/2 master") + hexBytes(id) + pairing.commit + offCurve)
+            .sign(ascii("proximity/2 master") + hexBytes(id) + pairing.commit + offCurve)!!
             .copyOf(16)
         assertNull(pairing.accept(offCurve + tag))
     }
@@ -160,6 +160,19 @@ class Version2Test {
         assertEquals(SignedStatus.Rejected(0x0D), evaluate(active + 0))
         assertEquals(SignedStatus.Rejected(0x07), evaluate(active, offset = 1))
         assertEquals(SignedStatus.Rejected(0x06), evaluate(active, prepared = true))
+    }
+
+    /** A key the provider will not sign with, as a Keystore key can turn out to be. */
+    @Test
+    fun aKeyThatCannotSignIsAResultAndNotACrash() {
+        val broken = Hmac.of(object : javax.crypto.SecretKey {
+            override fun getAlgorithm() = "HmacSHA256"
+            override fun getFormat(): String? = null
+            override fun getEncoded(): ByteArray? = null
+        })
+        assertNull(broken.sign(ByteArray(1)))
+        assertNull(Frames.identity(id, broken, 2_000_000))
+        assertEquals(SignedStatus.Unverifiable, SignedStatus.evaluate(false, 0, active, id, broken, 0))
     }
 
     @Test

@@ -56,7 +56,7 @@ class Pairing(
         val masterBytes = write.copyOfRange(0, P256.PUBLIC_KEY_LENGTH)
         val tag = write.copyOfRange(P256.PUBLIC_KEY_LENGTH, MASTER_WRITE_LENGTH)
         val commit = commit
-        val expected = Hmac.of(secret).sign(ascii("proximity/2 master") + id + commit + masterBytes)
+        val expected = hmac(secret, ascii("proximity/2 master") + id + commit + masterBytes)
         if (!sameBytes(tag, expected.copyOf(TAG_LENGTH))) return null
         val master = P256.decode(masterBytes) ?: return null
 
@@ -68,9 +68,8 @@ class Pairing(
             length = 64,
         )
         val status = keys.copyOfRange(32, 64)
-        val sign = Hmac.of(status)
-        val phoneTag = sign.sign(ascii("proximity/2 phone") + transcript).copyOf(TAG_LENGTH)
-        val check = BigInteger(1, sign.sign(ascii("proximity/2 check") + transcript).copyOf(8))
+        val phoneTag = hmac(status, ascii("proximity/2 phone") + transcript).copyOf(TAG_LENGTH)
+        val check = BigInteger(1, hmac(status, ascii("proximity/2 check") + transcript).copyOf(8))
             .mod(BigInteger.valueOf(1_000_000))
         return PairingResult(
             keys = DeviceKeys(adv = keys.copyOfRange(0, 32), status = status),
