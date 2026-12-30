@@ -46,7 +46,9 @@
 {#if visits.length === 0}
   <p class="empty">No visits to show.</p>
 {:else}
-  <div class="table">
+  <!-- A new page starts at its top. -->
+  {#key offset}
+  <div class="table pane">
     <table>
       <thead><tr><th>User</th><th>Entered</th><th>Left</th><th>Duration</th><th>Status</th></tr></thead>
       <tbody>
@@ -62,6 +64,7 @@
       </tbody>
     </table>
   </div>
+  {/key}
 {/if}
 <!-- Outside the table, so a page emptied by newer data can still be left. -->
 <div class="filters">

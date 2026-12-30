@@ -14,8 +14,10 @@
 }
 body { margin: 0; background: var(--bg); color: var(--text); }
 
-.topbar { position: sticky; top: 0; z-index: 1; background: var(--panel); border-bottom: 1px solid var(--line); padding: 0 1.5rem; }
-.brand { display: flex; align-items: center; gap: 1rem; padding-top: 0.75rem; }
+/* The window itself does not scroll: the top bar stays, and `main` fills the rest. */
+#app { display: flex; flex-direction: column; height: 100vh; }
+.topbar { flex: none; background: var(--panel); border-bottom: 1px solid var(--line); padding: 0 1.5rem; }
+.brand { display: flex; align-items: center; gap: 1rem; padding-top: 0.5rem; }
 .brand div { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 0.75rem; }
 .brand strong { font-size: 1.35rem; color: var(--accent); }
 nav { display: flex; flex-wrap: wrap; gap: 0.25rem; margin-top: 0.5rem; }
@@ -23,7 +25,16 @@ nav button { border: 0; border-bottom: 0.2rem solid transparent; border-radius: 
 nav button:hover { background: var(--raised); color: var(--text); }
 nav button[aria-current='page'] { color: var(--accent); border-bottom-color: var(--accent); }
 
-main { max-width: 68rem; margin: 0 auto; padding: 1.5rem; }
+/* Padding, not a width, centres the content, so the scroll bar stays at the window's edge. */
+main { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; padding: 1.5rem max(1.5rem, (100% - 68rem) / 2); }
+main > * { flex-shrink: 0; }
+/* A screen's long list: it takes the height that is left and scrolls by itself. */
+main > .pane { flex: 1 1 0; min-height: 12rem; overflow: auto; }
+.pane th { position: sticky; top: 0; }
+/* The tab already names the screen, so a long list gets the room. The heading stays for screen readers. */
+main:has(> .pane) { padding-block: 1rem; }
+main:has(> .pane) > h1 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+main:has(> .pane) > :last-child { margin-bottom: 0; }
 h1 { font-size: 1.6rem; margin: 0 0 1rem; }
 h2 { font-size: 1.2rem; margin: 0; }
 
@@ -60,11 +71,30 @@ button.theme { flex: none; margin-left: auto; }
 
 .filters { display: flex; flex-wrap: wrap; gap: 1rem; align-items: end; margin-bottom: 1rem; }
 .filters label { display: flex; flex-direction: column; gap: 0.2rem; }
-.card { background: var(--panel); border: 1px solid var(--line); border-radius: 0.6rem; padding: 1.1rem; margin-bottom: 1rem; }
-.card header { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem; }
+.toolbar { align-items: end; }
+.toolbar .count { align-self: center; }
+.toolbar form { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: end; margin-left: auto; }
+
+/* Users as a tree, one short line each, like a file explorer. */
+.tree { background: var(--panel); border: 1px solid var(--line); border-radius: 0.6rem; }
+.tree > ul { list-style: none; margin: 0; padding: 0.25rem 0; }
+/* Rows out of sight are not laid out, so a thousand stay quick. */
+.tree > ul > li { content-visibility: auto; contain-intrinsic-size: auto 2.25rem; }
+.row { display: flex; align-items: center; gap: 0.5rem; min-height: 2.25rem; padding: 0 0.5rem; }
+.row:hover, .row:focus-within { background: var(--raised); }
+.row button { min-height: 0; min-width: 0; font-size: 0.85rem; padding: 0.1rem 0.6rem; }
+.row button.toggle { flex: 1; display: flex; align-items: center; gap: 0.5rem; min-width: 0; text-align: left; background: none; border-color: transparent; font-size: 1rem; font-weight: 400; padding: 0.2rem 0; }
+.row .chevron { width: 1rem; flex: none; color: var(--muted); }
+.row .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row .badge { font-size: 0.75rem; }
+/* Actions show on the row being pointed at or used, and on open ones. */
+.row .rowactions { display: flex; gap: 0.4rem; visibility: hidden; }
+.row:hover .rowactions, .row:focus-within .rowactions, .row.open .rowactions { visibility: visible; }
 /* Room around Block now, so it is not hit in place of its neighbour. */
-.card header .danger { margin-left: 1.25rem; }
-.card .table { margin: 0.9rem 0 0; }
+.row .rowactions .danger { margin-left: 1rem; }
+.history { margin: 0 0.5rem 0.5rem 2rem; border-left: 1px solid var(--line); overflow-x: auto; font-size: 0.85rem; }
+.history th, .history td { padding: 0.2rem 0.6rem; border-bottom: 0; }
+.history th { background: none; position: static; }
 .spacer { flex: 1; }
 .banner { background: var(--warn-bg); color: var(--warn-text); padding: 0.75rem 1rem; border-radius: 0.45rem; font-weight: 600; }
 .error { color: var(--danger); }

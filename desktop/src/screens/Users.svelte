@@ -1,8 +1,16 @@
+<script module lang="ts">
+  import { SvelteSet } from 'svelte/reactivity';
+
+  /** Which users are expanded. Kept while other screens are shown. */
+  const open = new SvelteSet<string>();
+</script>
+
 <script lang="ts">
   import { listen } from '@tauri-apps/api/event';
   import { api, type DeviceStatus, type Registration, type User } from '../lib/api';
   import { localTime, secondsLeft } from '../lib/format';
   import Modal from '../lib/Modal.svelte';
+  import { matching, newestFirst } from '../lib/users';
   import { app, attempt, load } from '../lib/refresh.svelte';
 
   let { simulator, counterpart }: { simulator: boolean; counterpart: string } = $props();
@@ -15,6 +23,7 @@
   };
 
   let users = $state<User[]>([]);
+  let search = $state('');
   let name = $state('');
   let registration = $state<Registration | null>(null);
   let message = $state('');
@@ -23,6 +32,8 @@
 
   const live = (user: User) => user.devices.find((d) => d.status === 'active');
   const nameOf = (id: string) => users.find((u) => u.id === id)?.name ?? '';
+  const found = $derived(matching(users, search));
+  const toggle = (id: string) => (open.has(id) ? open.delete(id) : open.add(id));
 
   $effect(() => {
     void app.version;
@@ -88,44 +99,67 @@
 </script>
 
 <h1>Users</h1>
-<form class="filters" onsubmit={add}>
-  <label>New user <input bind:value={name} placeholder="Name" required /></label>
-  <button class="primary">Add and register</button>
-</form>
+<div class="filters toolbar">
+  <label>Find <input type="search" bind:value={search} placeholder="Name or ID" /></label>
+  <button disabled={open.size === 0} onclick={() => open.clear()}>Collapse all</button>
+  <small class="count">{found.length === users.length ? `${users.length} users` : `${found.length} of ${users.length} users`}</small>
+  <form onsubmit={add}>
+    <label>New user <input bind:value={name} placeholder="Name" required /></label>
+    <button class="primary">Add and register</button>
+  </form>
+</div>
 {#if message}<p class="notice" role="status">{message}</p>{/if}
 {#if users.length === 0}
   <p class="empty">No users yet.</p>
+{:else}
+  <div class="tree pane">
+    <ul>
+      {#each found as user (user.id)}
+        {const expanded = $derived(open.has(user.id))}
+        <li>
+          <div class={['row', { open: expanded }]}>
+            <button class="toggle" aria-expanded={expanded} onclick={() => toggle(user.id)}>
+              <span class="chevron" aria-hidden="true">{expanded ? '▾' : '▸'}</span>
+              <span class="name">{user.name}</span>
+              {#if live(user)}
+                <span class="badge present">● Active</span>
+              {:else}
+                <span class="badge noPhone">– No phone</span>
+              {/if}
+            </button>
+            <span class="rowactions">
+              <button onclick={() => register(user.id)}>Re-register</button>
+              <button onclick={() => (renaming = { id: user.id, name: user.name })}>Rename</button>
+              <button class="danger" disabled={!live(user)} onclick={() => (blocking = user)}>Block now</button>
+            </span>
+          </div>
+          {#if expanded}
+            <div class="history">
+              {#if user.devices.length === 0}
+                <p class="empty">No phone has been registered.</p>
+              {:else}
+                <table>
+                  <thead><tr><th>ID</th><th>Status</th><th>Created</th><th>Last seen</th><th>Blacklisted</th></tr></thead>
+                  <tbody>
+                    {#each newestFirst(user.devices) as device (device.id)}
+                      <tr>
+                        <td><code>{device.id}</code></td>
+                        <td>{labels[device.status]}</td>
+                        <td>{localTime(device.createdAt)}</td>
+                        <td>{localTime(device.lastSeenAt)}</td>
+                        <td>{localTime(device.blacklistedAt)}</td>
+                      </tr>
+                    {/each}
+                  </tbody>
+                </table>
+              {/if}
+            </div>
+          {/if}
+        </li>
+      {/each}
+    </ul>
+  </div>
 {/if}
-{#each users as user (user.id)}
-  <section class="card">
-    <header>
-      <h2>{user.name}</h2>
-      {#if !live(user)}<span class="badge noPhone">– No phone</span>{/if}
-      <span class="spacer"></span>
-      <button onclick={() => (renaming = { id: user.id, name: user.name })}>Rename</button>
-      <button onclick={() => register(user.id)}>Re-register</button>
-      <button class="danger" disabled={!live(user)} onclick={() => (blocking = user)}>Block now</button>
-    </header>
-    {#if user.devices.length > 0}
-      <div class="table">
-        <table>
-          <thead><tr><th>ID</th><th>Status</th><th>Created</th><th>Last seen</th><th>Blacklisted</th></tr></thead>
-          <tbody>
-            {#each user.devices as device (device.id)}
-              <tr>
-                <td><code>{device.id}</code></td>
-                <td>{labels[device.status]}</td>
-                <td>{localTime(device.createdAt)}</td>
-                <td>{localTime(device.lastSeenAt)}</td>
-                <td>{localTime(device.blacklistedAt)}</td>
-              </tr>
-            {/each}
-          </tbody>
-        </table>
-      </div>
-    {/if}
-  </section>
-{/each}
 
 {#if registration}
   <Modal title={`Register ${nameOf(registration.userId)}`} onclose={cancel}>
