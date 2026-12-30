@@ -18,7 +18,6 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
-import dev.proximity.phone.service.BroadcastService
 import dev.proximity.phone.service.BroadcastState
 import dev.proximity.phone.service.bluetoothPermissions
 import dev.proximity.phone.service.hasBluetoothPermissions
@@ -32,8 +31,8 @@ import kotlinx.coroutines.delay
 fun StatusRoute(
     store: StateStore,
     refused: Boolean,
-    onStart: () -> Unit,
     onScan: () -> Unit,
+    onInfo: () -> Unit,
 ) {
     val context = LocalContext.current
     val state by store.state.collectAsStateWithLifecycle()
@@ -88,9 +87,8 @@ fun StatusRoute(
             samsung = isSamsung,
         ),
         actions = StatusActions(
-            start = onStart,
-            stop = { BroadcastService.stop(context) },
             scan = onScan,
+            info = onInfo,
             openSettings = { context.openAppSettings() },
             turnOnBluetooth = { context.openBluetoothSettings() },
             allowBluetooth = { allow(bluetoothPermissions) { openAppSettings() } },

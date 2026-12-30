@@ -17,11 +17,19 @@ class StatusTextTest {
     private fun text(id: Int) = strings[names[id]]
 
     @Test
+    fun aRegisteredPhoneThatIsSilentDoesNotSayItIsBroadcasting() {
+        assertEquals(
+            "This phone is registered, but is not broadcasting now.",
+            text(statusMessage(Status.ACTIVE, broadcasting = false)),
+        )
+    }
+
+    @Test
     fun everyStatusHasItsTitleAndMessage() {
         val table = mapOf(
             Status.UNREGISTERED to ("Not registered" to "Scan the code shown on your laptop."),
             Status.WAITING to ("Waiting for confirmation" to "Keep the phone near the laptop."),
-            Status.ACTIVE to ("Registered" to "This phone is broadcasting its ID to nearby devices."),
+            Status.ACTIVE to ("Registered" to "Broadcasting to nearby %1\$ss."),
             Status.CONFLICT to (
                 "Blocked: duplicate ID" to
                     "Another phone is using this ID. Neither is being logged. " +
@@ -31,7 +39,7 @@ class StatusTextTest {
         )
         assertEquals(Status.entries.toSet(), table.keys)
         for ((status, expected) in table) {
-            assertEquals(expected, text(statusTitle(status)) to text(statusMessage(status)))
+            assertEquals(expected, text(statusTitle(status)) to text(statusMessage(status, broadcasting = true)))
         }
     }
 }

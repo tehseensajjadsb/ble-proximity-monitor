@@ -13,14 +13,13 @@ class RestoreTest {
     fun restoresARegisteredPhone() = assertTrue(shouldRestore(registered))
 
     @Test
-    fun doesNotRestoreAfterTheUserStopped() =
-        assertFalse(shouldRestore(registered.copy(broadcastEnabled = false)))
+    fun restoresAPhoneThatAnEarlierVersionHadStopped() =
+        assertTrue(shouldRestore(registered.copy(broadcastEnabled = false)))
 
     @Test
     fun alertsOnALostPermissionOnlyIfTheSystemWasRestoringASession() {
         assertTrue(shouldAlertLostPermission(restartedBySystem = true, registered))
         assertFalse(shouldAlertLostPermission(restartedBySystem = false, registered))
-        assertFalse(shouldAlertLostPermission(true, registered.copy(broadcastEnabled = false)))
         assertFalse(shouldAlertLostPermission(true, unregistered))
         assertFalse(shouldAlertLostPermission(true, null))
     }

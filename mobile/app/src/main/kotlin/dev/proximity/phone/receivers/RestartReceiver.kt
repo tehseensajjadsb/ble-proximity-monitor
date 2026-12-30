@@ -29,7 +29,7 @@ class RestartReceiver : BroadcastReceiver() {
             return
         }
         if (!shouldRestore(state)) {
-            EventLog.add(context, "after $reason: not restarting, stopped or not registered")
+            EventLog.add(context, "after $reason: not restarting, not registered")
             return
         }
         if (!context.hasBluetoothPermissions()) {

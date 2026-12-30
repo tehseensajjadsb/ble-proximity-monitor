@@ -9,9 +9,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
-import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -67,7 +65,6 @@ fun ScanScreen(onScanned: (deviceId: String) -> Unit, onCancel: () -> Unit) {
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Text(stringResource(R.string.scan_instruction, counterpart), style = MaterialTheme.typography.titleMedium)
-        Text(stringResource(R.string.disclosure))
 
         if (granted && !cameraFailed) {
             QrCamera(
@@ -89,14 +86,10 @@ fun ScanScreen(onScanned: (deviceId: String) -> Unit, onCancel: () -> Unit) {
                     Text(stringResource(R.string.camera_failed))
                 } else {
                     Text(stringResource(R.string.explain_camera, counterpart))
-                    Button(onClick = { request.launch(Manifest.permission.CAMERA) }) {
-                        Text(stringResource(R.string.allow_camera))
-                    }
+                    MainButton(stringResource(R.string.allow_camera), { request.launch(Manifest.permission.CAMERA) })
                     if (denied) {
                         Text(stringResource(R.string.camera_denied))
-                        OutlinedButton(onClick = { context.openAppSettings() }) {
-                            Text(stringResource(R.string.open_settings))
-                        }
+                        SecondButton(stringResource(R.string.open_settings), { context.openAppSettings() })
                     }
                 }
             }
@@ -104,6 +97,6 @@ fun ScanScreen(onScanned: (deviceId: String) -> Unit, onCancel: () -> Unit) {
         if (showInvalid) {
             Text(stringResource(R.string.scan_invalid, counterpart), color = MaterialTheme.colorScheme.error)
         }
-        OutlinedButton(onClick = onCancel) { Text(stringResource(R.string.cancel)) }
+        SecondButton(stringResource(R.string.cancel), onCancel)
     }
 }

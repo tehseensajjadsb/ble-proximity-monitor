@@ -8,8 +8,24 @@ import java.io.File
 object EventLog {
     private const val TAG = "proximity"
     private const val MAX_BYTES = 1_000_000L
+    private const val TAIL_BYTES = 32_000L
 
     private fun file(context: Context) = File(context.noBackupFilesDir, "events.log")
+
+    /** The newest lines first. Reads only the end of the file, which is enough for a screen. */
+    @Synchronized
+    fun newest(context: Context, count: Int): List<String> = try {
+        java.io.RandomAccessFile(file(context), "r").use { log ->
+            val start = (log.length() - TAIL_BYTES).coerceAtLeast(0)
+            log.seek(start)
+            val bytes = ByteArray((log.length() - start).toInt()).also { log.readFully(it) }
+            val lines = String(bytes).lines().filter { it.isNotBlank() }
+            // A read that starts inside the file most likely starts inside a line.
+            (if (start > 0) lines.drop(1) else lines).takeLast(count).asReversed()
+        }
+    } catch (e: java.io.IOException) {
+        emptyList()
+    }
 
     @Synchronized
     fun add(context: Context, message: String) {

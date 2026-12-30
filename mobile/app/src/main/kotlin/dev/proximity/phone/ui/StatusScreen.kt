@@ -2,7 +2,7 @@ package dev.proximity.phone.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -10,15 +10,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -56,9 +53,8 @@ data class StatusUi(
 )
 
 data class StatusActions(
-    val start: () -> Unit = {},
-    val stop: () -> Unit = {},
     val scan: () -> Unit = {},
+    val info: () -> Unit = {},
     val openSettings: () -> Unit = {},
     val turnOnBluetooth: () -> Unit = {},
     val allowBluetooth: () -> Unit = {},
@@ -66,9 +62,6 @@ data class StatusActions(
     val allowBackground: () -> Unit = {},
     val openNeverSleeping: () -> Unit = {},
 )
-
-private val startable =
-    setOf(BroadcastState.STOPPED, BroadcastState.NO_PERMISSION, BroadcastState.REFUSED)
 
 @Composable
 fun StatusScreen(ui: StatusUi, actions: StatusActions) {
@@ -81,67 +74,72 @@ fun StatusScreen(ui: StatusUi, actions: StatusActions) {
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Text(stringResource(R.string.app_name), style = MaterialTheme.typography.headlineMedium)
-        Text(stringResource(R.string.disclosure))
 
-        StatusCard(ui.status, ui.statusAt, ui.confirmationOverdue)
+        StatusCard(ui.status, ui.broadcast == BroadcastState.ON, ui.statusAt, ui.confirmationOverdue)
         Warnings(ui.conditions, actions)
 
-        Text(stringResource(broadcastText(ui.broadcast)), style = MaterialTheme.typography.titleMedium)
-        if (ui.broadcast in startable) {
-            // Before registration there is nothing to broadcast.
-            Button(onClick = actions.start, enabled = ui.deviceId != null) { Text(stringResource(R.string.start)) }
-        } else {
-            Button(onClick = actions.stop) { Text(stringResource(R.string.stop)) }
-        }
+        SendingCard(ui.broadcast)
         if (ui.permissionDenied) {
             Text(stringResource(R.string.permission_denied))
-            OutlinedButton(onClick = actions.openSettings) { Text(stringResource(R.string.open_settings)) }
+            SecondButton(stringResource(R.string.open_settings), actions.openSettings)
         }
 
-        OutlinedButton(onClick = actions.scan) { Text(stringResource(R.string.scan_new_code)) }
-        // Android cannot say whether the app is on Samsung's list, so the way there stays.
-        if (ui.samsung) {
+        SecondButton(stringResource(R.string.scan_new_code), actions.scan)
+        if (offersNeverSleeping(ui.samsung, ui.conditions.batteryOptimised)) {
             Text(
                 stringResource(R.string.samsung_explain, stringResource(R.string.app_name)),
                 style = MaterialTheme.typography.bodySmall,
             )
-            OutlinedButton(onClick = actions.openNeverSleeping) { Text(stringResource(R.string.samsung_open)) }
+            SecondButton(stringResource(R.string.samsung_open), actions.openNeverSleeping)
         }
-        Text(
-            stringResource(R.string.identifiers, ui.deviceId ?: "\u2013", ui.instanceId),
-            style = MaterialTheme.typography.bodySmall,
-        )
+        SecondButton(stringResource(R.string.info), actions.info)
     }
 }
 
 /** Problems that need action stand out by icon and text, not only by colour. */
 @Composable
-private fun StatusCard(status: Status, statusAt: String?, confirmationOverdue: Boolean) {
+private fun StatusCard(status: Status, broadcasting: Boolean, statusAt: String?, confirmationOverdue: Boolean) {
     val needsAttention = status == Status.CONFLICT || status == Status.REPLACED
-    val colours = MaterialTheme.colorScheme
+    val icon = R.drawable.ic_warning.takeIf { needsAttention }
+    ToneCard(statusTone(status), icon, stringResource(statusTitle(status))) {
+        Text(stringResource(statusMessage(status, broadcasting), stringResource(R.string.counterpart_name)))
+        if (confirmationOverdue) Text(stringResource(R.string.confirmation_overdue))
+        // The time is shown so that an old status is not read as a live one.
+        statusAt?.let {
+            Text(
+                stringResource(R.string.status_received, localTime(it)),
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
+    }
+}
+
+/** Whether the phone is sending its ID now. It cannot know whether anything hears it. */
+@Composable
+private fun SendingCard(broadcast: BroadcastState) {
+    val sending = broadcast == BroadcastState.ON
+    ToneCard(
+        broadcastTone(broadcast),
+        if (sending) R.drawable.ic_broadcast else R.drawable.ic_warning,
+        stringResource(if (sending) R.string.sending_title else R.string.not_sending_title),
+    ) {
+        Text(stringResource(broadcastText(broadcast)))
+    }
+}
+
+@Composable
+private fun ToneCard(tone: Tone, icon: Int?, title: String, content: @Composable ColumnScope.() -> Unit) {
+    val (background, text) = tone.colours()
     Card(
         Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(
-            containerColor = if (needsAttention) colours.errorContainer else colours.surfaceVariant,
-            contentColor = if (needsAttention) colours.onErrorContainer else colours.onSurfaceVariant,
-        ),
+        colors = CardDefaults.cardColors(containerColor = background, contentColor = text),
     ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                if (needsAttention) {
-                    Icon(painterResource(R.drawable.ic_warning), null, Modifier.padding(end = 12.dp))
-                }
-                Text(stringResource(statusTitle(status)), style = MaterialTheme.typography.titleLarge)
+                icon?.let { Icon(painterResource(it), null, Modifier.padding(end = 12.dp)) }
+                Text(title, style = MaterialTheme.typography.titleLarge)
             }
-            Text(stringResource(statusMessage(status)))
-            if (confirmationOverdue) Text(stringResource(R.string.confirmation_overdue))
-            // The time is shown so that an old status is not read as a live one.
-            statusAt?.let {
-                Text(
-                    stringResource(R.string.status_received, localTime(it)),
-                    style = MaterialTheme.typography.bodySmall,
-                )
-            }
+            content()
         }
     }
 }
@@ -182,9 +180,7 @@ private fun Warning(text: String, action: Int, onClick: () -> Unit) {
         )
         Column {
             Text(text)
-            TextButton(onClick = onClick, contentPadding = PaddingValues(0.dp)) {
-                Text(stringResource(action))
-            }
+            MainButton(stringResource(action), onClick)
         }
     }
 }

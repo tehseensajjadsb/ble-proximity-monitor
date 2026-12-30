@@ -1,19 +1,21 @@
 <resources>
     <string name="channel_name">Broadcasting</string>
-    <string name="disclosure">This app lets a laptop log when this phone is nearby.</string>
 
     <string name="status_unregistered_title">Not registered</string>
     <string name="status_unregistered_message">Scan the code shown on your laptop.</string>
     <string name="status_waiting_title">Waiting for confirmation</string>
     <string name="status_waiting_message">Keep the phone near the laptop.</string>
     <string name="status_active_title">Registered</string>
-    <string name="status_active_message">This phone is broadcasting its ID to nearby devices.</string>
+    <string name="status_active_message">Broadcasting to nearby %1$ss.</string>
+    <string name="status_active_silent_message">This phone is registered, but is not broadcasting now.</string>
     <string name="status_conflict_title">Blocked: duplicate ID</string>
     <string name="status_conflict_message">Another phone is using this ID. Neither is being logged. Ask the operator to register this phone again.</string>
     <string name="status_replaced_title">No longer registered</string>
     <string name="status_replaced_message">This ID has been retired. Scan a new code to continue.</string>
     <string name="status_received">Status received %1$s</string>
 
+    <string name="sending_title">Sending ID</string>
+    <string name="not_sending_title">Not sending ID</string>
     <string name="broadcast_stopped">Broadcasting is stopped</string>
     <string name="broadcast_starting">Broadcasting is starting</string>
     <string name="broadcast_on">Broadcasting is on</string>
@@ -22,15 +24,14 @@
     <string name="broadcast_unsupported">This phone cannot broadcast</string>
     <string name="broadcast_no_permission">Broadcasting needs Bluetooth permission</string>
 
-    <string name="start">Start</string>
-    <string name="stop">Stop</string>
     <string name="explain_bluetooth">The Nearby devices permission lets this phone broadcast its ID and receive its status from %1$s.</string>
     <string name="explain_notifications">The notification permission lets the app show that it is broadcasting.</string>
     <string name="permission_denied">Bluetooth permission was not given. Allow Nearby devices in the system settings.</string>
     <string name="open_settings">Open settings</string>
-    <string name="identifiers">Device ID %1$s\nInstance ID %2$s</string>
-    <string name="broadcast_refused">Android stopped broadcasting. Open the app and tap Start.</string>
-    <string name="stop_not_saved">Stopped, but this could not be saved. Broadcasting may start again later.</string>
+    <string name="info">Info</string>
+    <string name="back">Back</string>
+    <string name="info_log">Activity log</string>
+    <string name="broadcast_refused">Android stopped broadcasting. Open the app to start it again.</string>
     <string name="state_unreadable">The saved data cannot be read. Close the app and open it again.</string>
 
     <string name="scan_instruction">Open %1$s on your laptop and scan its QR code.</string>

@@ -52,9 +52,9 @@ After changing a dependency, update the lock file:
 
 | Permission | Asked | Why |
 |---|---|---|
-| Nearby devices (`BLUETOOTH_ADVERTISE`, `BLUETOOTH_CONNECT`), Android 12+ | When you tap Start | Broadcast the ID and receive a status |
+| Nearby devices (`BLUETOOTH_ADVERTISE`, `BLUETOOTH_CONNECT`), Android 12+ | After scanning | Broadcast the ID and receive a status |
 | `WAKE_LOCK` | At install | Keep retry and timeout timers running while starting or retrying. Approved by the project owner. |
-| Notifications, Android 13+ | When you tap Start | Show that it is broadcasting. Optional. |
+| Notifications, Android 13+ | After scanning | Show that it is broadcasting. Optional. |
 
 The camera is asked for on the scan screen, to read the QR code. The app never
 scans for Bluetooth devices and asks for no location permission.
@@ -62,7 +62,8 @@ scans for Bluetooth devices and asks for no location permission.
 
 After registration the app asks to be exempted from battery optimisation
 (`REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`). On Samsung phones it also offers a
-button to the "Never sleeping apps" list. Each warning on the status screen has
+button to the "Never sleeping apps" list, until the battery exemption is given.
+Each warning on the status screen has
 a button that goes to where it can be put right. Google Play restricts which
 apps may ask for the exemption this way, which matters only if this app is ever
 published there.
@@ -88,8 +89,7 @@ the screen off (0.0.11-m5), stayed stopped after an update when Stop had been
 pressed (0.0.10-m4), and came back after Bluetooth was turned off and on
 without a tap on Start (0.0.11-m5).
 
-Not yet confirmed (spec section 12): a swipe from recents, a reboot, no restart
-after Stop and a reboot, a locked status write showing in
+Not yet confirmed (spec section 12): a swipe from recents, a reboot, a locked status write showing in
 the notification, reinstalling, and renaming the app. The Samsung "Never
 sleeping apps" button has not been tapped on the phone.
 
@@ -147,7 +147,16 @@ and logged with the phone locked. The owner has since shortened the long run to
 1 hour; its result is not yet recorded here, and spec section 11 still says 3
 hours. A run without failures does not exercise the wake lock or the retry code.
 
+## Info view
+
+**Info** on the status screen shows the IDs, the details the app can read about
+the phone, and the event log as it is written.
+
 ## Registering
+
+There is no Start or Stop button: a phone with an ID broadcasts whenever Bluetooth
+is on and the permission is given. The older results below that mention Stop are
+from before that change.
 
 The app opens on the scanner until it has an ID. Scan a QR code containing, for
 example:
@@ -194,7 +203,7 @@ including this README, still has to be edited by hand.
 ## Notes and decisions
 
 - A force stop blocks the app until it is opened again. Opening it then resumes
-  broadcasting, unless Stop had been pressed. Android 15 and later do this by
+  broadcasting. Android 15 and later do this by
   sending the boot broadcast.
 - After a reboot, broadcasting starts again only once the phone has been
   unlocked. Before that Android keeps the saved state unreadable.
@@ -203,7 +212,7 @@ including this README, still has to be edited by hand.
 - Scanning the ID already held changes no status, because the desktop does not
   send one again. It only makes sure broadcasting is on.
 - If a required permission is refused after scanning, the new ID stays saved and
-  Start asks again.
+  the warning on the status screen asks again.
 - Advertising uses `startAdvertisingSet` in legacy mode, approved by the project
   owner, so that the app is told if Android turns it off. Section 8's table
   names the older call's constants; the equivalents are a 250 ms interval for

@@ -15,7 +15,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
@@ -28,6 +27,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import dev.proximity.phone.R
 import dev.proximity.phone.service.BroadcastService
 import dev.proximity.phone.service.hasBluetoothPermissions
@@ -66,8 +66,18 @@ private fun App() {
     var explaining by rememberSaveable { mutableStateOf(false) }
     var saveFailed by rememberSaveable { mutableStateOf(false) }
     var refused by rememberSaveable { mutableStateOf(false) }
+    var showInfo by rememberSaveable { mutableStateOf(false) }
     var askBattery by rememberSaveable { mutableStateOf(false) }
     val start = rememberStarter { refused = it }
+
+    // Broadcasting needs no button: a phone with an ID starts whenever the app is on screen,
+    // which also covers coming back from allowing the permission. The service waits for Bluetooth.
+    LifecycleResumeEffect(Unit) {
+        if (store.state.value.deviceId != null && context.hasBluetoothPermissions()) {
+            BroadcastService.start(context)
+        }
+        onPauseOrDispose {}
+    }
 
     fun register(deviceId: String) {
         if (!store.update { it.registered(deviceId, utcNow()) }) {
@@ -77,8 +87,7 @@ private fun App() {
         // Broadcast the new ID at once if possible, whatever happens to the dialog.
         if (context.hasBluetoothPermissions()) BroadcastService.start(context)
         if (context.missingPermissions().isNotEmpty()) explaining = true
-        // Samsung has a second list that Android cannot report on, so explain it regardless.
-        askBattery = isSamsung || !context.isExemptFromBatteryOptimisation()
+        askBattery = !context.isExemptFromBatteryOptimisation()
     }
 
     if (scanning) {
@@ -95,12 +104,14 @@ private fun App() {
             },
             onCancel = { scanning = false },
         )
+    } else if (showInfo) {
+        InfoScreen(store, onBack = { showInfo = false })
     } else {
         StatusRoute(
             store = store,
             refused = refused,
-            onStart = start,
             onScan = { scanning = true },
+            onInfo = { showInfo = true },
         )
     }
 
@@ -110,13 +121,13 @@ private fun App() {
             title = { Text(stringResource(R.string.replace_title)) },
             text = { Text(stringResource(R.string.replace_message)) },
             confirmButton = {
-                TextButton(onClick = {
+                DialogButton(stringResource(R.string.replace_confirm), {
                     toReplace = null
                     register(deviceId)
-                }) { Text(stringResource(R.string.replace_confirm)) }
+                })
             },
             dismissButton = {
-                TextButton(onClick = { toReplace = null }) { Text(stringResource(R.string.cancel)) }
+                DialogDismissButton(stringResource(R.string.cancel), { toReplace = null })
             },
         )
     }
@@ -130,10 +141,10 @@ private fun App() {
                 }
             },
             confirmButton = {
-                TextButton(onClick = {
+                DialogButton(stringResource(R.string.continue_button), {
                     explaining = false
                     start()
-                }) { Text(stringResource(R.string.continue_button)) }
+                })
             },
         )
     }
@@ -146,7 +157,7 @@ private fun App() {
             onDismissRequest = { saveFailed = false },
             text = { Text(stringResource(R.string.register_not_saved)) },
             confirmButton = {
-                TextButton(onClick = { saveFailed = false }) { Text(stringResource(R.string.ok)) }
+                DialogButton(stringResource(R.string.ok), { saveFailed = false })
             },
         )
     }

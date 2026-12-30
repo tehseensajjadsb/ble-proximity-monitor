@@ -3,9 +3,7 @@ package dev.proximity.phone.ui
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -38,18 +36,14 @@ fun BatteryDialog(onDone: () -> Unit) {
                     Text(stringResource(R.string.battery_done, appName))
                 } else {
                     Text(stringResource(R.string.battery_explain, appName))
-                    Button(onClick = { context.requestBatteryExemption() }) {
-                        Text(stringResource(R.string.battery_allow))
-                    }
+                    MainButton(stringResource(R.string.battery_allow), { context.requestBatteryExemption() })
                 }
-                if (isSamsung) {
+                if (offersNeverSleeping(isSamsung, batteryOptimised = !exempt)) {
                     Text(stringResource(R.string.samsung_explain, appName))
-                    Button(onClick = { context.openNeverSleepingApps() }) {
-                        Text(stringResource(R.string.samsung_open))
-                    }
+                    MainButton(stringResource(R.string.samsung_open), { context.openNeverSleepingApps() })
                 }
             }
         },
-        confirmButton = { TextButton(onClick = onDone) { Text(stringResource(R.string.done)) } },
+        confirmButton = { DialogButton(stringResource(R.string.done), onDone) },
     )
 }

@@ -12,10 +12,12 @@ fun statusTitle(status: Status): Int = when (status) {
     Status.REPLACED -> R.string.status_replaced_title
 }
 
-fun statusMessage(status: Status): Int = when (status) {
+/** [broadcasting] is what the radio is doing now, so that the message never claims more. */
+fun statusMessage(status: Status, broadcasting: Boolean): Int = when (status) {
     Status.UNREGISTERED -> R.string.status_unregistered_message
     Status.WAITING -> R.string.status_waiting_message
-    Status.ACTIVE -> R.string.status_active_message
+    Status.ACTIVE ->
+        if (broadcasting) R.string.status_active_message else R.string.status_active_silent_message
     Status.CONFLICT -> R.string.status_conflict_message
     Status.REPLACED -> R.string.status_replaced_message
 }

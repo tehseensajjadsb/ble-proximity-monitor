@@ -111,17 +111,6 @@ class BroadcastService : Service(), StatusGattServer.Listener {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == ACTION_STOP) {
-            log("stopped by the user")
-            val disable = { store?.update { it.copy(broadcastEnabled = false) } == true }
-            if (disable() || disable()) {
-                getSystemService(NotificationManager::class.java).cancel(ALERT_ID)
-            } else {
-                log("could not save that broadcasting is stopped")
-                alert(dev.proximity.phone.R.string.stop_not_saved)
-            }
-            return stop(BroadcastState.STOPPED)
-        }
         if (!hasBluetoothPermissions()) {
             log("cannot start: Bluetooth permission missing")
             // Android ends the app when a permission is taken away, then restarts the service.
@@ -145,14 +134,9 @@ class BroadcastService : Service(), StatusGattServer.Listener {
             // Started with startForegroundService, so reach the foreground even to stop at once.
             if (!enterForegroundOrAlert()) return stop(BroadcastState.REFUSED)
             if (state.deviceId == null) return stop(BroadcastState.STOPPED)
-            // Only the user turns broadcasting back on.
-            if (action == ACTION_RESTORE && !state.broadcastEnabled) return stop(BroadcastState.STOPPED)
-            if (action == ACTION_START && !store.update { it.copy(broadcastEnabled = true) }) {
-                log("could not save the state; a restart will not resume broadcasting")
-            }
         } else {
             log("restarted by the system")
-            if (!state.broadcastEnabled || state.deviceId == null) return stop(BroadcastState.STOPPED)
+            if (state.deviceId == null) return stop(BroadcastState.STOPPED)
             if (!enterForegroundOrAlert()) return stop(BroadcastState.REFUSED)
         }
         getSystemService(NotificationManager::class.java).cancel(ALERT_ID)
@@ -187,7 +171,6 @@ class BroadcastService : Service(), StatusGattServer.Listener {
 
     private fun enterForegroundOrAlert(): Boolean {
         if (enterForeground()) return true
-        // broadcastEnabled stays true: the user did not ask for this.
         alert(dev.proximity.phone.R.string.broadcast_refused)
         return false
     }
@@ -396,7 +379,6 @@ class BroadcastService : Service(), StatusGattServer.Listener {
 
     companion object {
         private const val ACTION_START = "dev.proximity.phone.START"
-        private const val ACTION_STOP = "dev.proximity.phone.STOP"
         private const val ACTION_RESTORE = "dev.proximity.phone.RESTORE"
         private const val WAKE_LOCK_TAG = "proximity:broadcast"
         private const val NOTIFICATION_ID = 1
@@ -414,11 +396,6 @@ class BroadcastService : Service(), StatusGattServer.Listener {
         /** For the reboot and update receivers, which have already checked that it should run. */
         fun restore(context: Context) {
             context.startForegroundService(Intent(context, BroadcastService::class.java).setAction(ACTION_RESTORE))
-        }
-
-        /** Call only while the app is on screen. */
-        fun stop(context: Context) {
-            context.startService(Intent(context, BroadcastService::class.java).setAction(ACTION_STOP))
         }
     }
 }
