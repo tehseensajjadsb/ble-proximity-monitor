@@ -10,7 +10,14 @@
     <string name="status_active_silent_message">This phone is registered, but is not broadcasting now.</string>
     <string name="status_replaced_title">No longer registered</string>
     <string name="status_replaced_message">This ID has been retired. Scan a new code to continue.</string>
-    <string name="check_number">Check number %1$s. Compare it with the laptop.</string>
+    <string name="check_number">Check number</string>
+    <string name="check_number_compare">Compare it with the number on your laptop.</string>
+    <string name="check_number_lost">The check number is no longer available. If the laptop still shows one, choose Does not match there and scan a new code.</string>
+    <string name="cancel_title">Cancel this registration?</string>
+    <string name="cancel_warning">If the laptop already says registered, this phone will have to be registered again.</string>
+    <string name="cancel_confirm">Cancel registration</string>
+    <string name="cancel_keep">Keep waiting</string>
+    <string name="cancel_not_saved">The registration could not be cancelled. Try again.</string>
     <string name="status_received">Status received %1$s</string>
 
     <string name="sending_title">Sending ID</string>

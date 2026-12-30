@@ -21,6 +21,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.tooling.preview.PreviewParameter
 import androidx.compose.ui.tooling.preview.PreviewParameterProvider
@@ -44,7 +45,8 @@ data class StatusUi(
     val status: DeviceStatus,
     val broadcast: BroadcastState,
     val statusAt: String?,
-    val checkNumber: String? = null,
+    /** Null unless a registration is waiting. */
+    val waiting: Waiting? = null,
     val conditions: Conditions = Conditions(),
     val permissionDenied: Boolean = false,
     val confirmationOverdue: Boolean = false,
@@ -53,6 +55,7 @@ data class StatusUi(
 
 data class StatusActions(
     val scan: () -> Unit = {},
+    val cancel: () -> Unit = {},
     val info: () -> Unit = {},
     val openSettings: () -> Unit = {},
     val turnOnBluetooth: () -> Unit = {},
@@ -74,7 +77,8 @@ fun StatusScreen(ui: StatusUi, actions: StatusActions) {
     ) {
         Text(stringResource(R.string.app_name), style = MaterialTheme.typography.headlineMedium)
 
-        StatusCard(ui.status, ui.broadcast == BroadcastState.ON, ui.statusAt, ui.confirmationOverdue, ui.checkNumber)
+        StatusCard(ui.status, ui.broadcast == BroadcastState.ON, ui.statusAt, ui.confirmationOverdue, ui.waiting)
+        if (ui.waiting != null) SecondButton(stringResource(R.string.cancel), actions.cancel)
         Warnings(ui.conditions, actions)
 
         SendingCard(ui.broadcast)
@@ -102,15 +106,18 @@ private fun StatusCard(
     broadcasting: Boolean,
     statusAt: String?,
     confirmationOverdue: Boolean,
-    checkNumber: String?,
+    waiting: Waiting?,
 ) {
     val needsAttention = status == DeviceStatus.REPLACED
     val icon = R.drawable.ic_warning.takeIf { needsAttention }
     ToneCard(statusTone(status), icon, stringResource(statusTitle(status))) {
         Text(stringResource(statusMessage(status, broadcasting), stringResource(R.string.counterpart_name)))
-        checkNumber?.let {
-            Text(stringResource(R.string.check_number, it), style = MaterialTheme.typography.headlineSmall)
+        waiting?.number?.let {
+            Text(stringResource(R.string.check_number), style = MaterialTheme.typography.titleMedium)
+            Text(it, style = MaterialTheme.typography.displayLarge, fontFamily = FontFamily.Monospace)
+            Text(stringResource(R.string.check_number_compare))
         }
+        if (waiting?.numberLost == true) Text(stringResource(R.string.check_number_lost))
         if (confirmationOverdue) Text(stringResource(R.string.confirmation_overdue))
         // The time is shown so that an old status is not read as a live one.
         statusAt?.let {
@@ -214,7 +221,8 @@ private fun StatusScreenPreview(@PreviewParameter(Statuses::class) status: Devic
                     statusAt = "2026-12-29T17:48:04.000Z".takeUnless {
                         status == DeviceStatus.UNREGISTERED || status == DeviceStatus.WAITING
                     },
-                    checkNumber = "687052".takeIf { status == DeviceStatus.WAITING },
+                    waiting = Waiting(number = "687052", warnOnCancel = true)
+                        .takeIf { status == DeviceStatus.WAITING },
                     conditions = Conditions(batteryOptimised = status == DeviceStatus.WAITING),
                 ),
                 StatusActions(),

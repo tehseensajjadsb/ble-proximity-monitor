@@ -151,8 +151,11 @@ hours. A run without failures does not exercise the wake lock or the retry code.
 
 The app speaks version 2 only (milestones 1 to 3 of the version 2 work), so it
 needs a desktop that does too. A version 1 registration becomes "No longer
-registered" on upgrade and needs a new code. Still to come (milestone 4): the
-waiting and fallback messages and the Cancel button.
+registered" on upgrade and needs a new code.
+
+**Cancel** appears while a registration is waiting, and warns first once a check
+number has been shown. The number is kept in memory only, so if Android closes the
+app while it waits, the screen says so and what to do.
 
 Details of the stored state that the spec leaves open:
 
