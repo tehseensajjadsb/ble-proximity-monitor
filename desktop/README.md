@@ -15,9 +15,12 @@ registered.
 
 Approved by the project owner on 2026-12-30 (spec 2.0). All 4 milestones are
 built and tested with the simulator. With a Galaxy S24 and an M2 Mac, the logs
-of 2026-12-30 show registration, status writes and blocking working. The owner
-postponed the other hardware tests, including walking out of range, so those
-are unproven. Windows has not been built or run.
+of 2026-12-30 show registration, status writes and blocking working, and one
+walk out of range and back, recorded as two visits. The signal and time settings
+had been changed by hand around then, so the walk does not show how the defaults
+behave. The owner postponed the other hardware tests
+(phone reboot, Bluetooth off and on, overnight lock, more than one phone), so
+those are unproven. Windows has not been built or run.
 
 **The first start of this version changes the real database** (`npm run tauri
 dev`, or a new build): it blacklists every version 1 registration, so each phone
