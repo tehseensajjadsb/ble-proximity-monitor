@@ -177,7 +177,33 @@ Checked on an Android 17 emulator with a virtual central, on 2026-12-30: the
 upgrade from a version 1 file, a registration with long writes and reads, one
 dropped link, the signed `active` and `replaced`, and a code change on time with
 the screen off and the phone forced into deep idle. None of this has been tried
-on a real phone or on Android 8, or against the desktop app.
+on Android 8. The next section says what has been seen on a real phone.
+
+### Version 2 on a Galaxy S24, with the desktop app
+
+2026-12-30, with the desktop on an M2 Mac. Each line was seen in the phone's log
+or the desktop's database; times are UTC.
+
+- The upgrade from a version 1 registration: the phone stopped broadcasting it.
+- Registration, twice, each `active` acknowledged (07:02, 07:04). The desktop
+  showed the phone present 5 to 10 s after **Matches**.
+- A second code scanned at 07:02:41 and not confirmed: the old registration
+  carried on.
+- **Block now** at 07:03: `replaced` accepted with the phone locked.
+- Code changes at 07:15 and 07:30 with the screen off: the desktop accepted both,
+  with no break in the visit from 07:04 to 07:32.
+
+The owner reports, with no log of it, that the check numbers matched and that the
+screen texts, **Does not match** and **Cancel** behaved.
+
+Not tested:
+
+- A code change in deep sleep (the log shows no `doze=true` in that session), or
+  a long or overnight lock.
+- A dropped link during the key exchange, two phones scanning one code, and
+  `active` arriving after 3 minutes.
+- Reboot, app update and Bluetooth off and on while registered with version 2.
+- Reinstall, Android 8, and more than one phone.
 
 Not known, because the project owner dropped both tests for lack of devices:
 whether one desktop hears 1000 phones in a room, and whether the code keeps
