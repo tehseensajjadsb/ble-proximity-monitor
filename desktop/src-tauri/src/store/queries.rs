@@ -3,7 +3,7 @@
 use chrono::{DateTime, Utc};
 use rusqlite::{params, types::Type};
 
-use super::{Device, Result, Store, device_from_row, format_time, parse_time};
+use super::{DEVICE_COLUMNS, Device, Result, Store, device_from_row, format_time, parse_time};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct User {
@@ -41,6 +41,7 @@ pub struct VisitFilter {
 pub enum AlertKind {
     Conflict,
     BlacklistedSeen,
+    Invalid,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -67,10 +68,9 @@ impl Store {
 
     /// Current and past IDs, newest first.
     pub fn devices_of(&self, user_id: &str) -> Result<Vec<Device>> {
-        let mut statement = self.connection().prepare(
-            "SELECT id, user_id, instance_id, status, created_at, blacklisted_at, last_seen_at
-             FROM devices WHERE user_id = ?1 ORDER BY rowid DESC",
-        )?;
+        let mut statement = self.connection().prepare(&format!(
+            "SELECT {DEVICE_COLUMNS} FROM devices WHERE user_id = ?1 ORDER BY rowid DESC"
+        ))?;
         let devices = statement.query_map([user_id], device_from_row)?;
         Ok(devices.collect::<rusqlite::Result<_>>()?)
     }
@@ -123,20 +123,22 @@ impl Store {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
-    /// Conflicts, and blacklisted phones that were heard, newest first.
+    /// Invalid broadcasts, blacklisted phones that were heard and old conflicts,
+    /// newest first.
     pub fn alerts(&self, limit: u32, offset: u32) -> Result<Vec<Alert>> {
         let mut statement = self.connection().prepare(
             "SELECT e.type, u.name, d.id, e.at
              FROM events e
              JOIN devices d ON d.id = e.device_id
              JOIN users u ON u.id = d.user_id
-             WHERE e.type IN ('conflict','blacklisted_seen')
+             WHERE e.type IN ('conflict','blacklisted_seen','invalid_seen')
              ORDER BY e.rowid DESC LIMIT ?1 OFFSET ?2",
         )?;
         let rows = statement.query_map(params![limit, offset], |r| {
             let kind = match r.get::<_, String>(0)?.as_str() {
                 "conflict" => AlertKind::Conflict,
                 "blacklisted_seen" => AlertKind::BlacklistedSeen,
+                "invalid_seen" => AlertKind::Invalid,
                 _ => {
                     return Err(rusqlite::Error::InvalidColumnType(
                         0,

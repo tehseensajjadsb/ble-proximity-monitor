@@ -28,8 +28,8 @@ impl Default for Settings {
             enter_rssi: -70,
             enter_seconds: 5,
             leave_rssi: -80,
-            leave_seconds: 60,
-            device_limit: 500,
+            leave_seconds: 180,
+            device_limit: 5000,
         }
     }
 }
@@ -96,7 +96,7 @@ mod tests {
     #[test]
     fn the_device_limit_is_checked_and_kept() {
         let mut store = Store::open_in_memory().unwrap();
-        assert_eq!(Settings::load(&store).unwrap().device_limit, 500);
+        assert_eq!(Settings::load(&store).unwrap().device_limit, 5000);
         let chosen = Settings {
             device_limit: 1200,
             ..Settings::default()

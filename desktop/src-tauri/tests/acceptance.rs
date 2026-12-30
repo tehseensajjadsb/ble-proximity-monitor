@@ -1,10 +1,11 @@
 //! Spec section 15, items 1 to 13, with the simulator and a fake clock. The
-//! frame vectors (item 1) are unit tests in `protocol`.
+//! frame vectors (items 1 and 2) are unit tests in `protocol`.
 
 use chrono::{DateTime, TimeDelta, Utc};
 use proximity_master::engine::clock::{Clock as _, FakeClock};
 use proximity_master::engine::{Action, Engine, EngineError, Settings, UserState};
-use proximity_master::protocol::{Status, parse_device_id};
+use proximity_master::protocol::to_hex;
+use proximity_master::protocol::v2::{Keys, Status};
 use proximity_master::store::queries::{AlertKind, VisitFilter, VisitStatus};
 use proximity_master::store::{DeviceStatus, Store, format_time};
 use proximity_master::transport::sim::SimTransport;
@@ -18,7 +19,6 @@ struct World {
     sim: SimTransport,
     events: UnboundedReceiver<TransportEvent>,
     actions: Vec<Action>,
-    next_instance: u32,
 }
 
 fn start() -> DateTime<Utc> {
@@ -45,7 +45,6 @@ impl World {
             sim,
             events,
             actions: Vec::new(),
-            next_instance: 1,
         }
     }
 
@@ -70,37 +69,65 @@ impl World {
 
     async fn deliver(&mut self, actions: Vec<Action>) {
         for action in &actions {
-            if let Action::SendStatus {
-                device_id,
-                instance_id,
-                handle,
-                status,
-                attempt,
-            } = action
-            {
-                let ok = self.sim.send_status(handle, *status).await.is_ok();
-                self.engine
-                    .status_sent(device_id, instance_id, *status, *attempt, ok);
+            match action {
+                Action::SendStatus {
+                    device_id,
+                    handle,
+                    status,
+                    value,
+                    attempt,
+                } => {
+                    let ok = self.sim.send_status(handle, *value).await.is_ok();
+                    self.engine
+                        .status_sent(device_id, *status, *attempt, ok)
+                        .unwrap();
+                }
+                Action::Pair {
+                    handle,
+                    offer,
+                    attempt,
+                } => {
+                    let read = self.sim.pair(handle, offer.clone()).await.ok();
+                    let more = self.engine.paired(*attempt, read).unwrap();
+                    self.actions.extend(more);
+                }
+                _ => {}
             }
         }
         self.actions.extend(actions);
     }
 
+    fn qr(&mut self, user: &str) -> (String, String) {
+        let registration = self.engine.start_registration(user).unwrap();
+        (registration.qr_payload, registration.device_id)
+    }
+
     /// Scans a QR code with a new phone.
     fn scan_qr(&mut self, user: &str) -> (Handle, String) {
-        let registration = self.engine.start_registration(user).unwrap();
-        let id = parse_device_id(&registration.device_id).unwrap();
-        self.next_instance += 1;
-        let phone = self
-            .sim
-            .add_phone(id, self.next_instance.to_be_bytes(), -60);
-        (phone, registration.device_id)
+        let (qr, device) = self.qr(user);
+        let phone = self.sim.add_phone(&qr, self.clock.now(), -60).unwrap();
+        (phone, device)
+    }
+
+    /// Both screens show the same number.
+    fn check_numbers_match(&self, phone: &Handle) {
+        let shown = self.engine.registration().unwrap().check_number.clone();
+        assert!(shown.is_some());
+        assert_eq!(shown, self.sim.phone(phone).unwrap().check_number);
+    }
+
+    /// The key exchange, **Matches**, and the first status.
+    async fn matches(&mut self, phone: &Handle) {
+        self.run(1).await;
+        self.check_numbers_match(phone);
+        self.engine.confirm_registration().unwrap();
+        self.run(1).await;
     }
 
     async fn register(&mut self, name: &str) -> (String, Handle, String) {
         let user = self.engine.add_user(name).unwrap();
         let (phone, device) = self.scan_qr(&user);
-        self.run(1).await;
+        self.matches(&phone).await;
         (user, phone, device)
     }
 
@@ -109,7 +136,7 @@ impl World {
     }
 
     fn signal(&self, phone: &Handle, rssi: i16) {
-        self.sim.update(phone, |p| p.rssi = rssi);
+        self.sim.set_signal(phone, rssi);
     }
 
     fn state(&self, user: &str) -> UserState {
@@ -160,31 +187,53 @@ impl World {
     fn sent(&self, phone: &Handle) -> Option<Status> {
         self.sim.phone(phone).unwrap().status
     }
+
+    fn sends(&self) -> usize {
+        self.actions
+            .iter()
+            .filter(|a| matches!(a, Action::SendStatus { .. }))
+            .count()
+    }
 }
 
 #[tokio::test]
 async fn unknown_phones_are_not_stored() {
     let mut w = World::new();
-    w.sim.add_phone([9; 6], [1; 4], -40);
-    w.run(30).await;
+    let keys = Keys {
+        adv: [1; 32],
+        status: [2; 32],
+    };
+    w.sim.add_registered([9; 6], keys, -40);
+    w.run(210).await;
     assert_eq!(w.query("SELECT type FROM events"), ["scan_started"]);
     assert_eq!(w.query("SELECT id FROM devices"), [""; 0]);
     assert!(w.actions.is_empty());
 }
 
 #[tokio::test]
-async fn registration_completes_on_first_sighting_and_locks_the_instance() {
+async fn a_registration_needs_the_key_exchange_and_matches() {
     let mut w = World::new();
     let user = w.engine.add_user("Ana").unwrap();
     assert_eq!(w.state(&user), UserState::NoPhone);
+    assert!(matches!(
+        w.engine.confirm_registration(),
+        Err(EngineError::NothingToConfirm)
+    ));
     let (phone, device) = w.scan_qr(&user);
-    w.signal(&phone, -99); // Any strength completes a registration.
-    assert_eq!(w.status(&device), Some(DeviceStatus::Pending));
+    w.signal(&phone, -99); // Any strength registers.
+    assert!(w.engine.confirm_registration().is_err(), "no answer yet");
     w.run(1).await;
+    w.check_numbers_match(&phone);
+    w.run(20).await;
+    assert_eq!(w.status(&device), Some(DeviceStatus::Pending));
+    assert!(w.events_of(&device).is_empty(), "not logged before Matches");
+    assert_eq!(w.sent(&phone), None);
 
+    w.engine.confirm_registration().unwrap();
+    w.run(1).await;
     let stored = w.engine.store().device(&device).unwrap().unwrap();
     assert_eq!(stored.status, DeviceStatus::Active);
-    assert_eq!(stored.instance_id.as_deref(), Some("00000002"));
+    assert!(stored.keys.is_some());
     assert_eq!(w.events_of(&device), ["registered"]);
     assert_eq!(w.sent(&phone), Some(Status::Active));
     assert!(w.engine.registration().is_none());
@@ -195,12 +244,75 @@ async fn registration_completes_on_first_sighting_and_locks_the_instance() {
 }
 
 #[tokio::test]
+async fn a_wrong_secret_or_a_changed_answer_registers_nothing() {
+    let mut w = World::new();
+    let user = w.engine.add_user("Ana").unwrap();
+    let (qr, device) = w.qr(&user);
+    let secret = qr.split(r#""s":""#).nth(1).unwrap()[..32].to_string();
+    let wrong = qr.replace(&secret, &"0".repeat(32));
+    let phone = w.sim.add_phone(&wrong, w.clock.now(), -60).unwrap();
+    w.run(10).await;
+    assert!(w.engine.registration().unwrap().check_number.is_none());
+    assert!(w.engine.confirm_registration().is_err());
+    w.silence(&phone, true);
+
+    // A changed tag: change one byte of what was read.
+    let phone = w.sim.add_phone(&qr, w.clock.now(), -60).unwrap();
+    w.clock.advance(TimeDelta::seconds(1));
+    let sighting = w
+        .heard_now()
+        .into_iter()
+        .find(|s| s.handle == phone)
+        .unwrap();
+    let actions = w.engine.sighting(&sighting).unwrap();
+    let [
+        Action::Pair {
+            handle,
+            offer,
+            attempt,
+        },
+    ] = &actions[..]
+    else {
+        panic!("expected a key exchange");
+    };
+    let mut read = w.sim.pair(handle, offer.clone()).await.unwrap();
+    read.message[95] ^= 1;
+    w.engine.paired(*attempt, Some(read)).unwrap();
+    assert!(w.engine.registration().unwrap().check_number.is_none());
+    assert_eq!(w.status(&device), Some(DeviceStatus::Pending));
+}
+
+#[tokio::test]
+async fn does_not_match_and_a_second_phone_register_nothing() {
+    let mut w = World::new();
+    let user = w.engine.add_user("Ana").unwrap();
+    let (qr, device) = w.qr(&user);
+    let first = w.sim.add_phone(&qr, w.clock.now(), -60).unwrap();
+    let second = w.sim.add_phone(&qr, w.clock.now(), -60).unwrap();
+    w.silence(&second, true);
+    w.run(1).await;
+    let shown = w.engine.registration().unwrap().check_number.clone();
+    w.silence(&second, false);
+    w.run(20).await;
+    assert_eq!(w.engine.registration().unwrap().check_number, shown);
+    assert!(w.sim.phone(&second).unwrap().check_number.is_none());
+    w.check_numbers_match(&first);
+
+    // Does not match.
+    w.engine.cancel_registration().unwrap();
+    w.run(20).await;
+    assert_eq!(w.status(&device), None);
+    assert_eq!(w.state(&user), UserState::NoPhone);
+    assert!(w.engine.confirm_registration().is_err());
+}
+
+#[tokio::test]
 async fn a_timed_out_registration_keeps_the_previous_phone() {
     let mut w = World::new();
     let (user, old_phone, old) = w.register("Ana").await;
     let (new_phone, new) = w.scan_qr(&user);
-    w.silence(&new_phone, true);
-    w.run(119).await;
+    w.run(1).await; // Answered, but never confirmed.
+    w.run(118).await;
     assert_eq!(w.status(&new), Some(DeviceStatus::Pending));
     w.run(1).await;
     assert_eq!(w.status(&new), None);
@@ -209,11 +321,11 @@ async fn a_timed_out_registration_keeps_the_previous_phone() {
         user_id: user,
         device_id: new.clone()
     }));
-    // The abandoned code is now just an unknown ID.
-    w.silence(&new_phone, false);
+    assert!(w.engine.confirm_registration().is_err());
     w.run(5).await;
     assert_eq!(w.status(&new), None);
     assert_eq!(w.sent(&old_phone), Some(Status::Active));
+    assert!(w.sent(&new_phone).is_none());
 }
 
 #[tokio::test]
@@ -248,115 +360,146 @@ async fn re_registering_swaps_the_ids_in_one_transaction() {
     w.run(10).await;
     let (new_phone, new) = w.scan_qr(&user);
     w.silence(&old_phone, true);
+    w.run(1).await;
 
     // Make the last write of the swap fail: nothing of it may remain.
-    w.silence(&new_phone, true);
-    w.engine
-        .store()
-        .connection()
-        .execute_batch(
-            "CREATE TRIGGER fail BEFORE INSERT ON events WHEN NEW.type = 'registered'
-             BEGIN SELECT RAISE(ABORT, 'injected'); END;",
-        )
-        .unwrap();
-    w.clock.advance(TimeDelta::seconds(1));
-    w.silence(&new_phone, false);
-    w.sim.advertise(w.clock.now());
-    let Ok(TransportEvent::Sighting(sighting)) = w.events.try_recv() else {
-        panic!("expected a sighting");
-    };
-    assert!(w.engine.sighting(&sighting).is_err());
+    w.block_events("registered");
+    assert!(w.engine.confirm_registration().is_err());
     assert_eq!(w.status(&old), Some(DeviceStatus::Active));
     assert_eq!(w.status(&new), Some(DeviceStatus::Pending));
     assert_eq!(w.count(&old, "blacklisted"), 0);
     assert_eq!(w.state(&user), UserState::Present);
 
-    w.engine
-        .store()
-        .connection()
-        .execute_batch("DROP TRIGGER fail")
-        .unwrap();
+    w.sql("DROP TRIGGER fail");
+    w.engine.confirm_registration().unwrap();
     w.run(1).await;
     assert_eq!(w.status(&old), Some(DeviceStatus::Blacklisted));
     assert_eq!(w.status(&new), Some(DeviceStatus::Active));
     assert_eq!(w.count(&old, "blacklisted"), 1);
     assert_eq!(w.count(&new, "registered"), 1);
+    assert_eq!(w.sent(&new_phone), Some(Status::Active));
+}
+
+/// The case found in review: the desktop has confirmed, and `active` does not
+/// arrive until the phone has gone back to its old ID.
+#[tokio::test]
+async fn a_confirmed_registration_is_not_lost_when_active_is_late() {
+    let mut w = World::new();
+    let (user, phone, old) = w.register("Ana").await;
+    w.run(10).await;
+    let (qr, new) = w.qr(&user);
+    assert!(w.sim.scan(&phone, &qr, w.clock.now()));
+    w.run(1).await;
+    w.sim.update(&phone, |p| p.unreachable = true);
+    w.engine.confirm_registration().unwrap();
+    w.run(240).await; // On the old ID again after 3 minutes.
+    assert_eq!(w.count(&old, "blacklisted_seen"), 1);
+    assert_eq!(w.sent(&phone), Some(Status::Active), "the old status");
+
+    w.sim.update(&phone, |p| p.unreachable = false);
+    let from = w.actions.len();
+    w.run(40).await;
+    let sent: Vec<Status> = w.actions[from..]
+        .iter()
+        .filter_map(|a| match a {
+            Action::SendStatus { status, .. } => Some(*status),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(sent, [Status::Replaced, Status::Active]);
+    assert_eq!(w.sent(&phone), Some(Status::Active));
+    assert_eq!(
+        w.sim.phone(&phone).unwrap().device_id.map(|id| to_hex(&id)),
+        Some(new.clone())
+    );
+    let stored = w.engine.store().device(&new).unwrap().unwrap();
+    assert_eq!(stored.delivered, Some(Status::Active));
 }
 
 #[tokio::test]
-async fn a_second_instance_is_a_conflict_and_stops_logging() {
+async fn a_wrong_code_changes_nothing_and_is_reported_at_most_every_10_minutes() {
     let mut w = World::new();
     let (user, phone, device) = w.register("Ana").await;
     w.run(20).await;
-    assert_eq!(w.state(&user), UserState::Present);
-
-    let copy = w.sim.duplicate(&phone).unwrap();
-    w.run(30).await;
-    assert_eq!(w.status(&device), Some(DeviceStatus::Conflict));
-    assert_eq!(w.state(&user), UserState::Conflict);
-    assert_eq!(w.count(&device, "conflict"), 1);
-    assert_eq!(w.sent(&phone), Some(Status::Conflict));
-    assert_eq!(w.sent(&copy), Some(Status::Conflict));
-    let visits = w.visits(&user);
-    assert_eq!(visits.len(), 1);
-    assert_eq!(visits[0].2, VisitStatus::Interrupted);
-
     w.silence(&phone, true);
-    w.silence(&copy, true);
-    w.run(100).await;
-    w.silence(&phone, false);
-    w.run(100).await;
-    assert_eq!(w.events_of(&device), ["registered", "enter", "conflict"]);
-}
+    w.run(200).await; // Away.
+    let sends = w.sends();
+    let seen = w
+        .engine
+        .store()
+        .device(&device)
+        .unwrap()
+        .unwrap()
+        .last_seen_at;
 
-#[tokio::test]
-async fn a_duplicate_heard_days_later_is_still_a_conflict() {
-    let mut w = World::new();
-    let (_, phone, device) = w.register("Ana").await;
-    w.silence(&phone, true);
-    w.run(70).await;
-    w.clock.advance(TimeDelta::days(3));
-    w.engine = open(&w.folder, &w.clock);
-    w.engine.scanning_started().unwrap();
-    w.sim.duplicate(&phone).unwrap();
-    w.run(10).await;
-    assert_eq!(w.status(&device), Some(DeviceStatus::Conflict));
-    assert_eq!(w.count(&device, "enter"), 0);
-}
-
-#[tokio::test]
-async fn a_half_finished_entry_dies_with_a_conflict_or_a_block() {
-    let mut w = World::new();
-    let (_, phone, device) = w.register("Ana").await;
-    w.run(3).await; // A candidate period is under way.
-    let copy = w.sim.duplicate(&phone).unwrap();
+    w.sim.update(&phone, |p| {
+        p.silent = false;
+        p.wrong_code = true;
+    });
+    w.run(60).await;
+    assert_eq!(w.count(&device, "invalid_seen"), 0, "not yet a minute");
     w.run(1).await;
-    w.silence(&phone, true);
-    w.silence(&copy, true);
-    w.run(10).await;
-    assert_eq!(w.count(&device, "enter"), 0);
+    assert_eq!(w.count(&device, "invalid_seen"), 1);
+    w.run(590).await;
+    assert_eq!(w.count(&device, "invalid_seen"), 1);
+    w.run(20).await;
+    assert_eq!(w.count(&device, "invalid_seen"), 2);
 
-    let (user, phone, device) = w.register("Ben").await;
-    w.run(3).await;
-    w.engine.block(&user).unwrap();
-    w.silence(&phone, true);
-    w.run(10).await;
-    assert_eq!(w.count(&device, "enter"), 0);
+    assert_eq!(w.state(&user), UserState::Away);
+    assert_eq!(w.count(&device, "enter"), 1);
+    assert_eq!(w.sends(), sends, "never answered");
+    let stored = w.engine.store().device(&device).unwrap().unwrap();
+    assert_eq!(stored.last_seen_at, seen);
+    let alerts = w.engine.store().alerts(10, 0).unwrap();
+    assert!(alerts.iter().all(|a| a.kind == AlertKind::Invalid));
 }
 
 #[tokio::test]
-async fn re_registering_clears_a_conflict() {
+async fn a_wrong_clock_is_shown_and_logs_nothing() {
     let mut w = World::new();
     let (user, phone, device) = w.register("Ana").await;
-    let copy = w.sim.duplicate(&phone).unwrap();
-    w.run(2).await;
-    w.silence(&copy, true);
+    w.run(20).await;
     w.silence(&phone, true);
-    let (new_phone, _) = w.scan_qr(&user);
+    w.run(200).await;
+    w.sim.update(&phone, |p| {
+        p.silent = false;
+        p.clock_offset = -3600;
+    });
+    w.run(300).await;
+    assert_eq!(w.state(&user), UserState::ClockWrong);
+    assert_eq!(w.count(&device, "enter"), 1);
+    assert_eq!(w.count(&device, "invalid_seen"), 0);
+
+    // One slot either way is accepted.
+    w.sim.update(&phone, |p| p.clock_offset = 900);
     w.run(10).await;
     assert_eq!(w.state(&user), UserState::Present);
-    assert_eq!(w.status(&device), Some(DeviceStatus::Blacklisted));
-    assert_eq!(w.sent(&new_phone), Some(Status::Active));
+    // Then an older slot than that one is not.
+    w.silence(&phone, true);
+    w.run(200).await;
+    w.sim.update(&phone, |p| {
+        p.silent = false;
+        p.clock_offset = 0;
+    });
+    w.run(30).await;
+    assert_eq!(w.state(&user), UserState::ClockWrong);
+    assert_eq!(w.count(&device, "enter"), 2);
+}
+
+#[tokio::test]
+async fn a_copied_broadcast_stops_working_when_its_code_expires() {
+    let mut w = World::new();
+    let (user, phone, device) = w.register("Ana").await;
+    let copy = w.sim.copy(&phone, w.clock.now()).unwrap();
+    w.silence(&phone, true);
+    w.run(60).await;
+    assert_eq!(w.state(&user), UserState::Present, "the known limit");
+    w.run(45 * 60).await;
+    assert_ne!(w.state(&user), UserState::Present);
+    let events = w.events_of(&device);
+    w.run(600).await;
+    assert_eq!(w.events_of(&device), events);
+    assert_eq!(w.sent(&copy), None);
 }
 
 #[tokio::test]
@@ -415,13 +558,13 @@ async fn leave_is_the_last_in_range_sighting() {
     w.run(30).await;
     let last_heard = w.t();
     w.silence(&phone, true);
-    w.run(59).await;
+    w.run(179).await;
     assert_eq!(w.state(&user), UserState::Present);
     w.run(1).await;
     assert_eq!(w.state(&user), UserState::Away);
     assert_eq!(
         w.visits(&user),
-        [(1, Some(last_heard), VisitStatus::Complete)]
+        [(2, Some(last_heard), VisitStatus::Complete)]
     );
 }
 
@@ -511,7 +654,7 @@ async fn bluetooth_off_ends_visits_and_nothing_is_logged_until_it_returns() {
     w.engine.scanning_started().unwrap();
     w.run(10).await;
     let visits = w.visits(&user);
-    assert_eq!(visits[0], (1, Some(stopped_at), VisitStatus::Interrupted));
+    assert_eq!(visits[0], (2, Some(stopped_at), VisitStatus::Interrupted));
     assert_eq!(visits[1].2, VisitStatus::HereNow);
 }
 
@@ -521,11 +664,12 @@ async fn history_continues_across_two_phones() {
     let (user, first, _) = w.register("Ana").await;
     w.run(20).await;
     w.silence(&first, true);
-    w.run(90).await;
+    w.run(210).await;
     let (second, _) = w.scan_qr(&user);
+    w.matches(&second).await;
     w.run(20).await;
     w.silence(&second, true);
-    w.run(90).await;
+    w.run(210).await;
     w.engine.rename_user(&user, "Ana B").unwrap();
 
     let visits = w.visits(&user);
@@ -557,16 +701,13 @@ async fn failed_status_writes_never_affect_logging() {
     let mut w = World::new();
     let user = w.engine.add_user("Ana").unwrap();
     let (phone, device) = w.scan_qr(&user);
+    w.run(1).await;
+    w.engine.confirm_registration().unwrap();
     w.sim.update(&phone, |p| p.unreachable = true);
     w.run(60).await;
     assert_eq!(w.state(&user), UserState::Present);
     assert_eq!(w.count(&device, "enter"), 1);
-    let attempts = w
-        .actions
-        .iter()
-        .filter(|a| matches!(a, Action::SendStatus { .. }))
-        .count();
-    assert_eq!(attempts, 4, "at once, then after 5, 10 and 30 s");
+    assert_eq!(w.sends(), 4, "at once, then after 5, 10 and 30 s");
 
     w.sim.update(&phone, |p| p.unreachable = false);
     w.run(120).await;
@@ -578,7 +719,7 @@ async fn a_repeated_advertisement_counts_once() {
     let mut w = World::new();
     let (_, phone, device) = w.register("Ana").await;
     w.silence(&phone, true);
-    w.run(10).await;
+    w.run(40).await;
     w.silence(&phone, false);
     // Two real advertisements, each reported twice.
     for _ in 0..2 {
@@ -648,7 +789,7 @@ async fn an_entry_or_leave_that_is_not_saved_is_tried_again() {
     let last_heard = w.t();
     w.silence(&phone, true);
     w.block_events("leave");
-    assert!(w.run_failing(70) > 0);
+    assert!(w.run_failing(190) > 0);
     assert_eq!(w.state(&user), UserState::Present, "nothing was saved");
     w.sql("DROP TRIGGER fail");
     w.run(1).await;
@@ -661,6 +802,8 @@ async fn an_error_after_a_registration_does_not_lose_the_news_of_it() {
     let mut w = World::new();
     let user = w.engine.add_user("Ana").unwrap();
     w.scan_qr(&user);
+    w.run(1).await;
+    w.engine.confirm_registration().unwrap();
     // Fails the save that follows the registration, not the registration.
     w.sql(
         "CREATE TRIGGER fail BEFORE UPDATE OF last_seen_at ON devices
@@ -679,7 +822,7 @@ async fn two_reports_of_one_advertisement_count_once_even_if_rssi_differs() {
     let mut w = World::new();
     let (_, phone, device) = w.register("Ana").await;
     w.silence(&phone, true);
-    w.run(10).await;
+    w.run(40).await;
     w.silence(&phone, false);
     for _ in 0..2 {
         w.clock.advance(TimeDelta::seconds(2));
@@ -720,7 +863,8 @@ async fn a_clock_set_back_ends_visits_without_ending_before_they_began() {
         assert_eq!(w.state(&user), UserState::Present);
         w.silence(&phone, silent);
         w.signal(&phone, -95);
-        w.clock.advance(TimeDelta::hours(-1));
+        w.clock.advance(TimeDelta::minutes(-10));
+        w.sim.update(&phone, |p| p.clock_offset = 600);
         w.run(10).await;
         assert_eq!(w.state(&user), UserState::Away);
         let visits = w.visits(&user);
@@ -736,13 +880,16 @@ async fn a_clock_set_back_while_bluetooth_is_off_does_not_stall_anything() {
     let mut w = World::new();
     let user = w.engine.add_user("Ana").unwrap();
     let (phone, _) = w.scan_qr(&user);
+    w.run(1).await;
+    w.engine.confirm_registration().unwrap();
     w.sim.update(&phone, |p| p.unreachable = true);
     w.run(30).await; // A status write is now waiting to retry.
     let other = w.engine.add_user("Ben").unwrap();
     let pending = w.engine.start_registration(&other).unwrap().device_id;
     w.engine.scanning_stopped().unwrap();
     w.run(1).await;
-    w.clock.advance(TimeDelta::hours(-1));
+    w.clock.advance(TimeDelta::minutes(-10));
+    w.sim.update(&phone, |p| p.clock_offset = 600);
     w.run(1).await;
     w.engine.scanning_started().unwrap();
     w.sim.update(&phone, |p| p.unreachable = false);
@@ -765,4 +912,85 @@ async fn a_small_clock_correction_changes_nothing() {
 #[test]
 fn stored_times_are_utc_with_milliseconds() {
     assert_eq!(format_time(start()), "2027-01-15T08:00:00.000Z");
+}
+
+#[tokio::test]
+async fn a_half_finished_entry_dies_with_a_block() {
+    let mut w = World::new();
+    let (user, phone, device) = w.register("Ben").await;
+    w.run(3).await;
+    w.engine.block(&user).unwrap();
+    w.silence(&phone, true);
+    w.run(10).await;
+    assert_eq!(w.count(&device, "enter"), 0);
+}
+
+/// Phones put straight into the database, as pairing a thousand is slow.
+fn crowd(w: &World, count: u16, delivered: bool) {
+    let writer = w.engine.store().writer();
+    for i in 0..count {
+        let mut id = [0xcc, 0, 0, 0, 0, 0];
+        id[4..].copy_from_slice(&i.to_be_bytes());
+        let keys = Keys {
+            adv: [id[4] ^ id[5]; 32],
+            status: [id[5]; 32],
+        };
+        let hex = to_hex(&id);
+        let user = writer.add_user(&hex, start()).unwrap();
+        writer.add_pending_device(&hex, &user, start()).unwrap();
+        writer.activate_device(&hex, &keys, start()).unwrap();
+        if delivered {
+            writer.set_delivered(&hex, Status::Active).unwrap();
+        }
+        w.sim.add_registered(id, keys, -60);
+    }
+}
+
+#[tokio::test]
+async fn a_thousand_phones_cost_no_statuses_after_a_restart_and_little_time() {
+    let mut w = World::new();
+    crowd(&w, 1000, true);
+    w.engine = open(&w.folder, &w.clock);
+    w.engine.scanning_started().unwrap();
+    let mut slowest = std::time::Duration::ZERO;
+    // Long enough to include the second in which all of them enter.
+    for _ in 0..10 {
+        w.clock.advance(TimeDelta::seconds(1));
+        let sightings = w.heard_now();
+        assert_eq!(sightings.len(), 1000);
+        let began = std::time::Instant::now();
+        let mut actions = Vec::new();
+        for sighting in &sightings {
+            actions.extend(w.engine.sighting(sighting).unwrap());
+        }
+        actions.extend(w.engine.tick().unwrap());
+        slowest = slowest.max(began.elapsed());
+        assert!(actions.is_empty(), "{actions:?}");
+    }
+    println!("slowest second: {slowest:?}");
+    assert!(slowest < std::time::Duration::from_secs(1), "{slowest:?}");
+    assert_eq!(
+        w.query("SELECT type FROM events WHERE type = 'enter'")
+            .len(),
+        1000
+    );
+}
+
+#[tokio::test]
+async fn a_new_registration_is_told_before_a_thousand_others() {
+    let mut w = World::new();
+    crowd(&w, 1000, false);
+    let user = w.engine.add_user("Ana").unwrap();
+    let (phone, device) = w.scan_qr(&user);
+    w.run(3).await;
+    w.check_numbers_match(&phone);
+    w.engine.confirm_registration().unwrap();
+    let from = w.actions.len();
+    w.run(1).await;
+    let first = w.actions[from..].iter().find_map(|a| match a {
+        Action::SendStatus { device_id, .. } => Some(device_id.clone()),
+        _ => None,
+    });
+    assert_eq!(first, Some(device));
+    assert_eq!(w.sent(&phone), Some(Status::Active));
 }

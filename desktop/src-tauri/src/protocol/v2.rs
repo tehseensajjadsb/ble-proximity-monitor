@@ -2,7 +2,7 @@
 //! signed status and QR code. No I/O and no UI code.
 //!
 //! The phone's half of each step is here too, for the tests and the simulator.
-//! None of the types holding a secret can be printed, so none reaches a log.
+//! No type shows a secret when printed, so none reaches a log.
 
 use hkdf::Hkdf;
 use hmac::{Hmac, KeyInit, Mac};
@@ -248,8 +248,15 @@ pub struct Keys {
     pub status: [u8; 32],
 }
 
+/// Never shows the keys, so that no log or error message can.
+impl std::fmt::Debug for Keys {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Keys(hidden)")
+    }
+}
+
 /// What both sides hold after the key exchange.
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Pairing {
     pub keys: Keys,
     /// Six digits for the operator to compare.

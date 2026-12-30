@@ -13,11 +13,22 @@ registered.
 
 ## Protocol version 2
 
-Approved by the project owner on 2026-12-30 (spec 2.0). **The app still runs
-version 1.** Milestone 1 of 4 is built: `src-tauri/src/protocol/v2.rs` has the
-frames, codes, key exchange, signed status and QR code, and its tests cover
-every value in spec section 4.8. Nothing uses it yet. P-256, HMAC, HKDF and
-SHA-256 come from the RustCrypto crates.
+Approved by the project owner on 2026-12-30 (spec 2.0). Milestones 1 and 2 of 4
+are built: the protocol, the database and the engine.
+
+**Do not run this version on the real database yet** (`npm run tauri dev`, or a
+new build). It upgrades the database and blacklists every registration, and
+nothing can be registered again until milestones 3 (pairing over Bluetooth) and
+4 (the **Matches** buttons) are built. The previously built app is unchanged.
+For the same reason a registration cannot be completed in `npm run sim`; the
+tests carry it out. The steps below for real phones still describe version 1.
+
+- The upgrade first copies the database to `master.v1-backup-<time>.db` beside
+  it. To go back, quit the app and put that copy in place of `master.db`
+  (removing `master.db-wal` and `master.db-shm`).
+- The command-line scanner in `feasibility/` still speaks version 1.
+- With 1000 simulated phones, the slowest second of engine work took about
+  0.13 s in a development build on an M2 Mac.
 
 Not proven, because the owner dropped both tests for lack of devices: that one
 desktop hears 1000 phones in a room, and that a phone's code keeps changing

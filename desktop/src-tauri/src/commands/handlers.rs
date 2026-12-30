@@ -21,6 +21,7 @@ pub struct RegistrationView {
     device_id: String,
     qr_svg: String,
     expires_at: String,
+    check_number: Option<String>,
 }
 
 impl RegistrationView {
@@ -36,6 +37,7 @@ impl RegistrationView {
             device_id: registration.device_id.clone(),
             qr_svg,
             expires_at: format_time(registration.expires_at),
+            check_number: registration.check_number.clone(),
         })
     }
 }
@@ -95,6 +97,12 @@ pub fn current_registration(state: State<'_, AppState>) -> Answer<Option<Registr
         .transpose()
 }
 
+/// **Matches**. **Does not match** is `cancel_registration`.
+#[tauri::command]
+pub fn confirm_registration(state: State<'_, AppState>) -> Answer<()> {
+    state.lock().engine.confirm_registration().map_err(explain)
+}
+
 #[tauri::command]
 pub fn cancel_registration(state: State<'_, AppState>) -> Answer<()> {
     state.lock().engine.cancel_registration().map_err(explain)
@@ -152,7 +160,8 @@ pub mod simulator {
 
     use super::Answer;
     use crate::app::AppState;
-    use crate::protocol::{parse_device_id, to_hex};
+    use crate::protocol::to_hex;
+    use crate::protocol::v2::Status;
     use crate::transport::Handle;
     use crate::transport::sim::SimTransport;
 
@@ -166,9 +175,12 @@ pub mod simulator {
     pub struct SimPhoneView {
         handle: String,
         device_id: String,
-        instance_id: String,
         rssi: i16,
         silent: bool,
+        wrong_code: bool,
+        clock_wrong: bool,
+        copy: bool,
+        check_number: Option<String>,
         status: Option<&'static str>,
     }
 
@@ -186,14 +198,16 @@ pub mod simulator {
             .into_iter()
             .map(|(handle, p)| SimPhoneView {
                 handle: handle.0,
-                device_id: to_hex(&p.frame.device_id),
-                instance_id: to_hex(&p.frame.instance_id),
+                device_id: p.device_id.map(|id| to_hex(&id)).unwrap_or_default(),
                 rssi: p.rssi,
                 silent: p.silent,
+                wrong_code: p.wrong_code,
+                clock_wrong: p.clock_offset != 0,
+                copy: p.copy,
+                check_number: p.check_number,
                 status: p.status.map(|s| match s {
-                    crate::protocol::Status::Active => "active",
-                    crate::protocol::Status::Conflict => "conflict",
-                    crate::protocol::Status::Replaced => "replaced",
+                    Status::Active => "active",
+                    Status::Replaced => "replaced",
                 }),
             })
             .collect();
@@ -203,13 +217,19 @@ pub mod simulator {
         })
     }
 
-    /// A new simulated phone holding this ID, as if it had scanned the code.
+    /// A new simulated phone that scans the code now on screen.
     #[tauri::command]
     pub fn sim_add(state: State<'_, AppState>, device_id: String) -> Answer<()> {
-        let id = parse_device_id(&device_id).ok_or("a device ID is 12 lowercase hex characters")?;
-        let mut instance = [0u8; 4];
-        getrandom::fill(&mut instance).map_err(|e| e.to_string())?;
-        sim(&state)?.add_phone(id, instance, -60);
+        let qr = state
+            .lock()
+            .engine
+            .registration()
+            .filter(|r| r.device_id == device_id)
+            .map(|r| r.qr_payload.clone());
+        let qr = qr.ok_or("that registration is over")?;
+        sim(&state)?
+            .add_phone(&qr, chrono::Utc::now(), -60)
+            .ok_or("the code could not be read")?;
         Ok(())
     }
 
@@ -219,17 +239,25 @@ pub mod simulator {
         handle: String,
         rssi: i16,
         silent: bool,
+        wrong_code: bool,
+        clock_wrong: bool,
     ) -> Answer<()> {
-        sim(&state)?.update(&Handle(handle), |p| {
-            p.rssi = rssi.clamp(-100, -20);
-            p.silent = silent;
+        let sim = sim(&state)?;
+        let handle = Handle(handle);
+        sim.set_signal(&handle, rssi.clamp(-100, -20));
+        sim.update(&handle, |f| {
+            f.silent = silent;
+            f.wrong_code = wrong_code;
+            // An hour behind, as a phone whose clock was set by hand.
+            f.clock_offset = if clock_wrong { -3600 } else { 0 };
         });
         Ok(())
     }
 
+    /// Repeats what a phone is sending now, from somewhere else.
     #[tauri::command]
-    pub fn sim_duplicate(state: State<'_, AppState>, handle: String) -> Answer<()> {
-        sim(&state)?.duplicate(&Handle(handle));
+    pub fn sim_copy(state: State<'_, AppState>, handle: String) -> Answer<()> {
+        sim(&state)?.copy(&Handle(handle), chrono::Utc::now());
         Ok(())
     }
 

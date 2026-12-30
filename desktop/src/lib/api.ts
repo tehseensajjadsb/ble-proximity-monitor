@@ -1,7 +1,7 @@
 // The Tauri commands, typed. Times are UTC in ISO 8601.
 import { invoke } from '@tauri-apps/api/core';
 
-export type UserState = 'present' | 'away' | 'conflict' | 'noPhone';
+export type UserState = 'present' | 'away' | 'clockWrong' | 'noPhone';
 export type ScanState =
   | 'scanning'
   | 'bluetoothOff'
@@ -34,6 +34,8 @@ export interface Registration {
   deviceId: string;
   qrSvg: string;
   expiresAt: string;
+  /** Set once a phone has answered. */
+  checkNumber: string | null;
 }
 export interface Visit {
   userId: string;
@@ -50,7 +52,7 @@ export interface VisitQuery {
   offset: number;
 }
 export interface Alert {
-  kind: 'conflict' | 'blacklistedSeen';
+  kind: 'conflict' | 'blacklistedSeen' | 'invalidSeen';
   name: string;
   deviceId: string;
   at: string;
@@ -65,9 +67,12 @@ export interface Settings {
 export interface SimPhone {
   handle: string;
   deviceId: string;
-  instanceId: string;
   rssi: number;
   silent: boolean;
+  wrongCode: boolean;
+  clockWrong: boolean;
+  copy: boolean;
+  checkNumber: string | null;
   status: string | null;
 }
 export interface Sim {
@@ -92,8 +97,10 @@ export const api = {
   startupError: () => invoke<string | null>('startup_error'),
   sim: () => invoke<Sim>('sim_get'),
   simAdd: (deviceId: string) => invoke<void>('sim_add', { deviceId }),
-  simUpdate: (handle: string, rssi: number, silent: boolean) =>
-    invoke<void>('sim_update', { handle, rssi, silent }),
-  simDuplicate: (handle: string) => invoke<void>('sim_duplicate', { handle }),
+  simUpdate: (phone: SimPhone, change: Partial<SimPhone>) => {
+    const { handle, rssi, silent, wrongCode, clockWrong } = { ...phone, ...change };
+    return invoke<void>('sim_update', { handle, rssi, silent, wrongCode, clockWrong });
+  },
+  simCopy: (handle: string) => invoke<void>('sim_copy', { handle }),
   simBluetooth: (on: boolean) => invoke<void>('sim_bluetooth', { on }),
 };

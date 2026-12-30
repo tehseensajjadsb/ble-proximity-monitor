@@ -69,6 +69,7 @@ pub fn run() {
             handlers::rename_user,
             handlers::start_registration,
             handlers::current_registration,
+            handlers::confirm_registration,
             handlers::cancel_registration,
             handlers::block_user,
             handlers::get_visits,
@@ -84,7 +85,7 @@ pub fn run() {
             #[cfg(debug_assertions)]
             handlers::simulator::sim_update,
             #[cfg(debug_assertions)]
-            handlers::simulator::sim_duplicate,
+            handlers::simulator::sim_copy,
             #[cfg(debug_assertions)]
             handlers::simulator::sim_bluetooth,
         ])
@@ -232,33 +233,61 @@ fn perform<T>(
         match action {
             Action::SendStatus {
                 device_id,
-                instance_id,
                 handle,
                 status,
+                value,
                 attempt,
             } => {
                 let (shared, transport) = (shared.clone(), transport.clone());
                 tauri::async_runtime::spawn(async move {
                     let what = format!("{status:?} to {device_id}, attempt {attempt}");
                     log::info!("sending {what}");
-                    let sent = transport.send_status(&handle, status).await;
+                    let sent = transport.send_status(&handle, value).await;
                     match &sent {
                         Ok(()) => log::info!("sent {what}"),
                         Err(error) => log::warn!("{what}: {error}"),
                     }
                     let ok = sent.is_ok();
-                    lock(&shared)
-                        .engine
-                        .status_sent(&device_id, &instance_id, status, attempt, ok);
+                    lock(&shared).status_sent(&device_id, status, attempt, ok, chrono::Utc::now());
                 });
             }
-            Action::Registered { user_id, device_id } => {
-                log::info!("registered {device_id}");
-                let _ = app.emit("registered", user_id);
+            Action::Pair {
+                handle,
+                offer,
+                attempt,
+            } => {
+                let (app, shared, transport) = (app.clone(), shared.clone(), transport.clone());
+                tauri::async_runtime::spawn(async move {
+                    log::info!("exchanging keys, attempt {attempt}");
+                    let read = transport.pair(&handle, offer).await;
+                    if let Err(error) = &read {
+                        log::warn!("key exchange, attempt {attempt}: {error}");
+                    }
+                    let actions = lock(&shared).paired(attempt, read.ok(), chrono::Utc::now());
+                    // Never another `Pair`, so this cannot go round.
+                    for action in actions {
+                        announce(&app, action);
+                    }
+                });
             }
-            Action::RegistrationExpired { device_id, .. } => {
-                let _ = app.emit("registration-expired", device_id);
-            }
+            other => announce(app, other),
         }
+    }
+}
+
+/// Tells the screens what happened.
+fn announce(app: &AppHandle, action: Action) {
+    match action {
+        Action::CheckNumber { user_id } => {
+            let _ = app.emit("check-number", user_id);
+        }
+        Action::Registered { user_id, device_id } => {
+            log::info!("registered {device_id}");
+            let _ = app.emit("registered", user_id);
+        }
+        Action::RegistrationExpired { device_id, .. } => {
+            let _ = app.emit("registration-expired", device_id);
+        }
+        Action::SendStatus { .. } | Action::Pair { .. } => {}
     }
 }

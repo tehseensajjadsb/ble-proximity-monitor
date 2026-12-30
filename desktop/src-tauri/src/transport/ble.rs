@@ -15,8 +15,9 @@ use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use tokio::time::{sleep, timeout};
 use uuid::Uuid;
 
-use super::{Handle, SendError, StopReason, Transport, TransportEvent};
-use crate::protocol::{Frame, STATUS_CHARACTERISTIC_UUID, STATUS_SERVICE_UUID, Status};
+use super::{Handle, Offer, PairRead, SendError, StopReason, Transport, TransportEvent};
+use crate::protocol::v2::{Frame, STATUS_LEN};
+use crate::protocol::{STATUS_CHARACTERISTIC_UUID, STATUS_SERVICE_UUID};
 
 // Used only by the scanner that Windows replaces.
 #[cfg(not(windows))]
@@ -240,7 +241,7 @@ async fn clear(radio: &Radio, adapter: &Adapter, heard: &mut Heard) {
     *heard = Heard::new(Instant::now());
 }
 
-/// The identity frames in one advertisement, if it has a usable signal strength.
+/// The frames in one advertisement, if it has a usable signal strength.
 fn frames(services: &[Uuid], rssi: Option<i16>) -> Vec<(Frame, i16)> {
     let Some(rssi) = rssi.filter(|&r| r != RSSI_UNAVAILABLE) else {
         return Vec::new();
@@ -288,7 +289,7 @@ impl Transport for BleTransport {
         self.events.take()
     }
 
-    async fn send_status(&self, handle: &Handle, status: Status) -> Result<(), SendError> {
+    async fn send_status(&self, handle: &Handle, value: [u8; STATUS_LEN]) -> Result<(), SendError> {
         let _one_at_a_time = self.radio.connection.lock().await;
         let failed = |what: &str| SendError(what.to_string());
         let adapter = locked(&self.radio.adapter).clone();
@@ -302,7 +303,7 @@ impl Transport for BleTransport {
         #[cfg(windows)]
         let found = adapter.add_peripheral(&id).await;
         let peripheral = found.map_err(|e| SendError(e.to_string()))?;
-        let result = timeout(WRITE_TIMEOUT, write(&peripheral, status))
+        let result = timeout(WRITE_TIMEOUT, write(&peripheral, &value))
             .await
             .unwrap_or_else(|_| Err(failed("timed out")));
         // Also after a failure, so the phone is not left connected.
@@ -318,10 +319,17 @@ impl Transport for BleTransport {
         }
         result
     }
+
+    async fn pair(&self, _handle: &Handle, _offer: Offer) -> Result<PairRead, SendError> {
+        // Milestone 3.
+        Err(SendError(
+            "registration over Bluetooth is not built yet".into(),
+        ))
+    }
 }
 
 /// Connect, discover, write with response.
-async fn write(peripheral: &Peripheral, status: Status) -> Result<(), SendError> {
+async fn write(peripheral: &Peripheral, value: &[u8]) -> Result<(), SendError> {
     let during = |what: &str, e: btleplug::Error| SendError(format!("{what}: {e}"));
     // If the time limit is reached, the log shows how far this got.
     let started = std::time::Instant::now();
@@ -342,7 +350,7 @@ async fn write(peripheral: &Peripheral, status: Status) -> Result<(), SendError>
         .find(|c| c.service_uuid == STATUS_SERVICE_UUID && c.uuid == STATUS_CHARACTERISTIC_UUID)
         .ok_or_else(|| SendError("the phone does not offer the status characteristic".into()))?;
     peripheral
-        .write(&characteristic, &status.to_bytes(), WriteType::WithResponse)
+        .write(&characteristic, value, WriteType::WithResponse)
         .await
         .map_err(|e| during("write failed", e))?;
     done("written");
@@ -354,10 +362,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_identity_frames_with_a_signal_strength_count() {
+    fn only_frames_with_a_signal_strength_count() {
         let frame = Frame {
+            kind: crate::protocol::v2::FrameKind::Identity,
             device_id: [1, 2, 3, 4, 5, 6],
-            instance_id: [7, 8, 9, 10],
+            code: [7, 8, 9, 10, 11],
         };
         let services = [STATUS_SERVICE_UUID, frame.to_uuid()];
         assert_eq!(frames(&services, Some(-60)), [(frame, -60)]);

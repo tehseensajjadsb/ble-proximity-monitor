@@ -7,6 +7,7 @@
   const labels = {
     conflict: '⚠ Conflict: two phones used one ID',
     blacklistedSeen: '⛔ Blacklisted phone heard',
+    invalidSeen: '⚠ Invalid broadcasts using this ID',
   };
   let alerts = $state<Alert[]>([]);
   let offset = $state(0);

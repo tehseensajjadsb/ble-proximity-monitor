@@ -114,7 +114,7 @@ pub fn live<C: Clock>(engine: &Engine<C>) -> Result<Vec<LiveRow>> {
             state: match row.state {
                 UserState::Present => "present",
                 UserState::Away => "away",
-                UserState::Conflict => "conflict",
+                UserState::ClockWrong => "clockWrong",
                 UserState::NoPhone => "noPhone",
             },
             rssi: row.rssi,
@@ -188,6 +188,7 @@ pub fn alerts<C: Clock>(engine: &Engine<C>, limit: u32, offset: u32) -> Result<V
             kind: match a.kind {
                 AlertKind::Conflict => "conflict",
                 AlertKind::BlacklistedSeen => "blacklistedSeen",
+                AlertKind::Invalid => "invalidSeen",
             },
             name: a.user_name,
             device_id: a.device_id,
@@ -228,6 +229,6 @@ mod tests {
         assert!(visits(&engine, query).unwrap().is_empty());
         assert!(alerts(&engine, 10, 0).unwrap().is_empty());
         let settings = serde_json::to_value(SettingsView::from(engine.settings())).unwrap();
-        assert_eq!(settings["leaveSeconds"], 60);
+        assert_eq!(settings["leaveSeconds"], 180);
     }
 }

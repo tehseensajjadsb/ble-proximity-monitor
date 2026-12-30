@@ -1,7 +1,7 @@
 //! Bluetooth protocol (spec section 4). No I/O and no UI code.
 //!
-//! This file is version 1, which the app still runs. Version 2 is in [`v2`];
-//! version 1 goes when the engine moves to it.
+//! The app runs version 2, in [`v2`]. The rest of this file is version 1, now
+//! used only by the milestone 0 scanner, apart from the constants and ID helpers.
 
 use uuid::{Uuid, uuid};
 

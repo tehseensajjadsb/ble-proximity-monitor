@@ -34,11 +34,11 @@ tbody tr:last-child td { border-bottom: 0; }
 th { color: var(--muted); font-size: 0.85rem; font-weight: 600; background: var(--raised); white-space: nowrap; }
 .number { font-variant-numeric: tabular-nums; }
 code { font-size: 0.9rem; }
-tr.conflict { background: var(--warn-bg); color: var(--warn-text); }
+tr.clockWrong { background: var(--warn-bg); color: var(--warn-text); }
 
 .badge { display: inline-block; white-space: nowrap; border-radius: 1rem; padding: 0.05rem 0.7rem; font-size: 0.9rem; font-weight: 600; background: var(--raised); }
 .badge.present { color: var(--ok); background: var(--ok-bg); }
-.badge.conflict { color: var(--warn-text); background: var(--warn-bg); border: 1px solid currentColor; font-weight: 700; }
+.badge.clockWrong { color: var(--warn-text); background: var(--warn-bg); border: 1px solid currentColor; font-weight: 700; }
 .badge.away, .badge.noPhone, .empty, small { color: var(--muted); }
 small { font-size: 0.85rem; }
 

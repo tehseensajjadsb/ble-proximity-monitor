@@ -6,7 +6,7 @@
   const labels: Record<UserState, string> = {
     present: '● Present',
     away: '○ Away',
-    conflict: '⚠ Conflict',
+    clockWrong: '⚠ Phone clock is wrong',
     noPhone: '– No phone',
   };
   let rows = $state<LiveRow[]>([]);

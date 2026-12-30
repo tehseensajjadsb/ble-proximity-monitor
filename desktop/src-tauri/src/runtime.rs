@@ -5,7 +5,8 @@ use chrono::{DateTime, TimeDelta, Utc};
 
 use crate::engine::clock::Clock;
 use crate::engine::{Action, Engine, Result};
-use crate::transport::{StopReason, TransportEvent};
+use crate::protocol::v2::Status;
+use crate::transport::{PairRead, StopReason, TransportEvent};
 
 /// How long an error stays on screen after it last happened. A save that keeps
 /// failing is retried every second or so, which renews it.
@@ -79,6 +80,30 @@ impl<C: Clock> Runtime<C> {
                 self.engine.scanning_stopped().map(|()| Vec::new())
             }
         };
+        self.keep(result, now)
+    }
+
+    /// The result of a status write.
+    pub fn status_sent(
+        &mut self,
+        device_id: &str,
+        status: Status,
+        attempt: u64,
+        ok: bool,
+        now: DateTime<Utc>,
+    ) {
+        let saved = self.engine.status_sent(device_id, status, attempt, ok);
+        self.keep(saved.map(|()| Vec::new()), now);
+    }
+
+    /// The result of a pairing connection.
+    pub fn paired(
+        &mut self,
+        attempt: u64,
+        read: Option<PairRead>,
+        now: DateTime<Utc>,
+    ) -> Vec<Action> {
+        let result = self.engine.paired(attempt, read);
         self.keep(result, now)
     }
 

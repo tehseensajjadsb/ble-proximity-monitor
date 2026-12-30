@@ -21,19 +21,21 @@
   {:else}
     <div class="table">
       <table>
-        <thead><tr><th>ID</th><th>Instance</th><th>Signal (dBm)</th><th>Silent</th><th>Told</th><th></th></tr></thead>
+        <thead><tr><th>ID</th><th>Signal (dBm)</th><th>Silent</th><th>Wrong code</th><th>Clock 1 h slow</th><th>Check number</th><th>Told</th><th></th></tr></thead>
         <tbody>
           {#each sim.phones as phone (phone.handle)}
             <tr>
-              <td><code>{phone.deviceId}</code></td>
-              <td><code>{phone.instanceId}</code></td>
+              <td><code>{phone.deviceId}</code>{#if phone.copy} (copy){/if}</td>
               <td>
-                <input type="range" min="-100" max="-20" value={phone.rssi} aria-label="Signal" onchange={(e) => attempt(() => api.simUpdate(phone.handle, Number(e.currentTarget.value), phone.silent))} />
+                <input type="range" min="-100" max="-20" value={phone.rssi} aria-label="Signal" onchange={(e) => attempt(() => api.simUpdate(phone, { rssi: Number(e.currentTarget.value) }))} />
                 <span class="number">{phone.rssi}</span>
               </td>
-              <td><input type="checkbox" aria-label="Silent" checked={phone.silent} onchange={(e) => attempt(() => api.simUpdate(phone.handle, phone.rssi, e.currentTarget.checked))} /></td>
+              <td><input type="checkbox" aria-label="Silent" checked={phone.silent} onchange={(e) => attempt(() => api.simUpdate(phone, { silent: e.currentTarget.checked }))} /></td>
+              <td><input type="checkbox" aria-label="Wrong code" disabled={phone.copy} checked={phone.wrongCode} onchange={(e) => attempt(() => api.simUpdate(phone, { wrongCode: e.currentTarget.checked }))} /></td>
+              <td><input type="checkbox" aria-label="Clock 1 hour slow" disabled={phone.copy} checked={phone.clockWrong} onchange={(e) => attempt(() => api.simUpdate(phone, { clockWrong: e.currentTarget.checked }))} /></td>
+              <td class="number">{phone.checkNumber ?? '-'}</td>
               <td>{phone.status ?? '-'}</td>
-              <td><button onclick={() => attempt(() => api.simDuplicate(phone.handle))}>Duplicate</button></td>
+              <td><button disabled={phone.copy} onclick={() => attempt(() => api.simCopy(phone.handle))}>Copy broadcast</button></td>
             </tr>
           {/each}
         </tbody>
