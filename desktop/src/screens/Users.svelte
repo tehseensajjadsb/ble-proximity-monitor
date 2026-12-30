@@ -119,7 +119,7 @@
         <li>
           <div class={['row', { open: expanded }]}>
             <button class="toggle" aria-expanded={expanded} onclick={() => toggle(user.id)}>
-              <span class="chevron" aria-hidden="true">{expanded ? '▾' : '▸'}</span>
+              <span class="expander" aria-hidden="true">{expanded ? '−' : '+'}</span>
               <span class="name">{user.name}</span>
               {#if live(user)}
                 <span class="badge present">● Active</span>

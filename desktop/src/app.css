@@ -84,7 +84,8 @@ button.theme { flex: none; margin-left: auto; }
 .row:hover, .row:focus-within { background: var(--raised); }
 .row button { min-height: 0; min-width: 0; font-size: 0.85rem; padding: 0.1rem 0.6rem; }
 .row button.toggle { flex: 1; display: flex; align-items: center; gap: 0.5rem; min-width: 0; text-align: left; background: none; border-color: transparent; font-size: 1rem; font-weight: 400; padding: 0.2rem 0; }
-.row .chevron { width: 1rem; flex: none; color: var(--muted); }
+.row .expander { flex: none; display: grid; place-items: center; width: 1.5rem; height: 1.5rem; border: 0.125rem solid var(--muted); border-radius: 0.3rem; font-size: 1.25rem; font-weight: 700; line-height: 1; }
+.row .toggle:hover .expander { border-color: var(--accent); color: var(--accent); }
 .row .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .row .badge { font-size: 0.75rem; }
 /* Actions show on the row being pointed at or used, and on open ones. */
@@ -92,7 +93,7 @@ button.theme { flex: none; margin-left: auto; }
 .row:hover .rowactions, .row:focus-within .rowactions, .row.open .rowactions { visibility: visible; }
 /* Room around Block now, so it is not hit in place of its neighbour. */
 .row .rowactions .danger { margin-left: 1rem; }
-.history { margin: 0 0.5rem 0.5rem 2rem; border-left: 1px solid var(--line); overflow-x: auto; font-size: 0.85rem; }
+.history { margin: 0 0.5rem 0.5rem 1.25rem; border-left: 1px solid var(--line); overflow-x: auto; font-size: 0.85rem; }
 .history th, .history td { padding: 0.2rem 0.6rem; border-bottom: 0; }
 .history th { background: none; position: static; }
 .spacer { flex: 1; }
