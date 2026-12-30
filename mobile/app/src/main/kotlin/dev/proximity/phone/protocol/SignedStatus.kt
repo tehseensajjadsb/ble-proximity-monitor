@@ -1,0 +1,48 @@
+package dev.proximity.phone.protocol
+
+import java.nio.ByteBuffer
+
+enum class SignedMasterStatus(val code: Byte) {
+    ACTIVE(0x01),
+    REPLACED(0x03),
+}
+
+/** The 14-byte status of section 4.6. */
+sealed interface SignedStatus {
+    /** A genuine, new status. Save it and its counter, then answer with success. */
+    data class Accepted(val status: SignedMasterStatus, val counter: Long) : SignedStatus
+
+    /** A wrong tag, an old counter or an unknown value. Answer with success and do nothing. */
+    data object Ignored : SignedStatus
+
+    data class Rejected(val error: Int) : SignedStatus
+
+    companion object {
+        private const val VERSION: Byte = 0x02
+        private const val LENGTH = 14
+        private const val SIGNED = 6
+        private const val TAG_LENGTH = 8
+
+        /** [lastCounter] is the last one accepted under this key, or 0 if there is none. */
+        fun evaluate(
+            preparedWrite: Boolean,
+            offset: Int,
+            value: ByteArray,
+            deviceId: String,
+            statusKey: Hmac,
+            lastCounter: Long,
+        ): SignedStatus {
+            if (preparedWrite) return Rejected(GattError.REQUEST_NOT_SUPPORTED)
+            if (offset != 0) return Rejected(GattError.INVALID_OFFSET)
+            if (value.size != LENGTH) return Rejected(GattError.INVALID_ATTRIBUTE_LENGTH)
+            val expected = statusKey.sign(
+                ascii("proximity/2 status") + Frames.idBytes(deviceId) + value.copyOf(SIGNED),
+            ).copyOf(TAG_LENGTH)
+            if (!sameBytes(value.copyOfRange(SIGNED, LENGTH), expected)) return Ignored
+            if (value[0] != VERSION) return Ignored
+            val status = SignedMasterStatus.entries.firstOrNull { it.code == value[1] } ?: return Ignored
+            val counter = ByteBuffer.wrap(value, 2, 4).int.toLong() and 0xFFFF_FFFFL
+            return if (counter > lastCounter) Accepted(status, counter) else Ignored
+        }
+    }
+}

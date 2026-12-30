@@ -147,6 +147,17 @@ and logged with the phone locked. The owner has since shortened the long run to
 1 hour; its result is not yet recorded here, and spec section 11 still says 3
 hours. A run without failures does not exercise the wake lock or the retry code.
 
+## Protocol version 2
+
+The spec is at version 2.0. So far only its `protocol` package is built and
+tested (milestone 1, first part). The app still speaks version 1, so do not pair
+it with a desktop that speaks only version 2.
+
+Not known, because the project owner dropped both tests for lack of devices:
+whether one desktop hears 1000 phones in a room, and whether the code keeps
+changing through a long lock. If it stops changing, the desktop will show the
+phone as away.
+
 ## Info view
 
 **Info** on the status screen shows the IDs, the details the app can read about
