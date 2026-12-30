@@ -21,8 +21,7 @@
   let renaming = $state<{ id: string; name: string } | null>(null);
   let blocking = $state<User | null>(null);
 
-  const live = (user: User) =>
-    user.devices.find((d) => d.status === 'active' || d.status === 'conflict');
+  const live = (user: User) => user.devices.find((d) => d.status === 'active');
   const nameOf = (id: string) => users.find((u) => u.id === id)?.name ?? '';
 
   $effect(() => {
@@ -34,6 +33,8 @@
     // A registration started before leaving this screen is still running.
     api.currentRegistration().then((current) => (registration = current));
     const stops = [
+      // A phone has answered, so there is a number to show.
+      listen('check-number', async () => (registration = await api.currentRegistration())),
       listen<string>('registered', ({ payload }) => {
         if (registration?.userId === payload) {
           message = `${nameOf(payload)} is registered.`;
@@ -66,6 +67,11 @@
 
   async function cancel() {
     if (await attempt(api.cancelRegistration)) registration = null;
+  }
+
+  async function matches() {
+    // The dialog closes when the desktop says the phone is registered.
+    await attempt(api.confirmRegistration);
   }
 
   async function rename(event: SubmitEvent) {
@@ -123,18 +129,32 @@
 
 {#if registration}
   <Modal title={`Register ${nameOf(registration.userId)}`} onclose={cancel}>
-    <p>Scan this code with the {counterpart} app on the phone.</p>
-    <img class="qr" alt="Registration code" src={`data:image/svg+xml;utf8,${encodeURIComponent(registration.qrSvg)}`} />
-    <p class="countdown">{secondsLeft(registration.expiresAt, app.now)} seconds left</p>
-    {#if app.error}<p class="error" role="alert">{app.error}</p>{/if}
-    <div class="actions">
-      {#if simulator}
-        <button onclick={() => registration && attempt(() => api.simAdd(registration!.deviceId))}>
-          Scan with a simulated phone
-        </button>
-      {/if}
-      <button onclick={cancel}>Cancel</button>
-    </div>
+    {#if registration.checkNumber}
+      <p>Compare this number with the one on the phone itself.</p>
+      <p class="check">{registration.checkNumber}</p>
+      <p class="countdown">{secondsLeft(registration.expiresAt, app.now)} seconds left</p>
+      {#if app.error}<p class="error" role="alert">{app.error}</p>{/if}
+      <!-- Does not match comes first, so that Enter cannot register by accident. -->
+      <div class="actions">
+        <button class="danger" onclick={cancel}>Does not match</button>
+        <button class="primary" onclick={matches}>Matches</button>
+      </div>
+      <p><small>Does not match throws this code away. The phone then needs a new one.</small></p>
+    {:else}
+      <p>Scan this code with the {counterpart} app on the phone.</p>
+      <img class="qr" alt="Registration code" src={`data:image/svg+xml;utf8,${encodeURIComponent(registration.qrSvg)}`} />
+      <p class="countdown">{secondsLeft(registration.expiresAt, app.now)} seconds left</p>
+      <p><small>If the phone shows a number and this screen does not, scan this code again.</small></p>
+      {#if app.error}<p class="error" role="alert">{app.error}</p>{/if}
+      <div class="actions">
+        {#if simulator}
+          <button onclick={() => registration && attempt(() => api.simAdd(registration!.deviceId))}>
+            Scan with a simulated phone
+          </button>
+        {/if}
+        <button onclick={cancel}>Cancel</button>
+      </div>
+    {/if}
   </Modal>
 {/if}
 

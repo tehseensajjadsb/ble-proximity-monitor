@@ -88,6 +88,8 @@ export const api = {
   startRegistration: (userId: string) => invoke<Registration>('start_registration', { userId }),
   currentRegistration: () => invoke<Registration | null>('current_registration'),
   cancelRegistration: () => invoke<void>('cancel_registration'),
+  /** **Matches**: both screens show the same number. */
+  confirmRegistration: () => invoke<void>('confirm_registration'),
   block: (userId: string) => invoke<void>('block_user', { userId }),
   visits: (query: VisitQuery) => invoke<Visit[]>('get_visits', { query }),
   alerts: (limit: number, offset: number) => invoke<Alert[]>('get_alerts', { limit, offset }),

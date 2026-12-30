@@ -11,23 +11,23 @@
   let userId = $state('');
   let from = $state('');
   let to = $state('');
-  let shown = $state(PAGE);
-  let more = $state(false);
+  let offset = $state(0);
+  let older = $state(false);
 
   $effect(() => {
     void app.version;
     load('users', api.users(), (list) => (users = list));
-    // One extra row says whether there is another page.
+    // One extra row says whether there is an older page.
     const query = {
       userId: userId || null,
       from: localDayStart(from),
       to: localDayStart(to, 1),
-      limit: shown + 1,
-      offset: 0,
+      limit: PAGE + 1,
+      offset,
     };
     load('visits', api.visits(query), (list) => {
-      more = list.length > shown;
-      visits = list.slice(0, shown);
+      older = list.length > PAGE;
+      visits = list.slice(0, PAGE);
     });
   });
 </script>
@@ -35,13 +35,13 @@
 <h1>History</h1>
 <div class="filters">
   <label>User
-    <select bind:value={userId} onchange={() => (shown = PAGE)}>
+    <select bind:value={userId} onchange={() => (offset = 0)}>
       <option value="">Everyone</option>
       {#each users as user (user.id)}<option value={user.id}>{user.name}</option>{/each}
     </select>
   </label>
-  <label>From <input type="date" bind:value={from} onchange={() => (shown = PAGE)} /></label>
-  <label>To <input type="date" bind:value={to} onchange={() => (shown = PAGE)} /></label>
+  <label>From <input type="date" bind:value={from} onchange={() => (offset = 0)} /></label>
+  <label>To <input type="date" bind:value={to} onchange={() => (offset = 0)} /></label>
 </div>
 {#if visits.length === 0}
   <p class="empty">No visits to show.</p>
@@ -62,10 +62,12 @@
       </tbody>
     </table>
   </div>
-  <!-- One request returns at most 500 rows, one of them the look-ahead. -->
-  {#if more && shown < 450}
-    <button onclick={() => (shown += PAGE)}>Show more</button>
-  {:else if more}
-    <p class="empty">Showing the newest {shown}. Choose dates to see older visits.</p>
-  {/if}
 {/if}
+<!-- Outside the table, so a page emptied by newer data can still be left. -->
+<div class="filters">
+  {#if offset > 0}
+    <button onclick={() => (offset = 0)}>Newest</button>
+    <button onclick={() => (offset -= PAGE)}>Newer</button>
+  {/if}
+  {#if older}<button onclick={() => (offset += PAGE)}>Older</button>{/if}
+</div>

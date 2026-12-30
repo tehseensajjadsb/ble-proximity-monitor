@@ -80,21 +80,27 @@ impl Store {
     /// "Later" means written later, so a corrected clock cannot reorder them.
     pub fn visits(&self, filter: &VisitFilter, limit: u32, offset: u32) -> Result<Vec<Visit>> {
         let mut statement = self.connection().prepare(
-            "SELECT u.id, u.name, e.at, x.type, x.at
-             FROM events e
-             JOIN devices d ON d.id = e.device_id
-             JOIN users u ON u.id = d.user_id
+            // The page is chosen first, so that only its visits are searched
+            // for their ends.
+            "WITH page AS (
+               SELECT e.rowid AS entry, e.device_id, e.at, u.id AS user_id, u.name
+               FROM events e
+               JOIN devices d ON d.id = e.device_id
+               JOIN users u ON u.id = d.user_id
+               WHERE e.type = 'enter'
+                 AND (?1 IS NULL OR u.id = ?1)
+                 AND (?2 IS NULL OR e.at >= ?2)
+                 AND (?3 IS NULL OR e.at < ?3)
+               ORDER BY e.at DESC, e.rowid DESC
+               LIMIT ?4 OFFSET ?5)
+             SELECT p.user_id, p.name, p.at, x.type, x.at
+             FROM page p
              LEFT JOIN events x ON x.rowid = (
                SELECT y.rowid FROM events y
-               WHERE y.rowid > e.rowid AND (y.type = 'scan_stopped' OR
-                 (y.device_id = e.device_id AND y.type IN ('leave','conflict','blacklisted')))
+               WHERE y.rowid > p.entry AND (y.type = 'scan_stopped' OR
+                 (y.device_id = p.device_id AND y.type IN ('leave','conflict','blacklisted')))
                ORDER BY y.rowid LIMIT 1)
-             WHERE e.type = 'enter'
-               AND (?1 IS NULL OR u.id = ?1)
-               AND (?2 IS NULL OR e.at >= ?2)
-               AND (?3 IS NULL OR e.at < ?3)
-             ORDER BY e.at DESC, e.rowid DESC
-             LIMIT ?4 OFFSET ?5",
+             ORDER BY p.at DESC, p.entry DESC",
         )?;
         let rows = statement.query_map(
             params![

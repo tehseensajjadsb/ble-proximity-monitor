@@ -13,16 +13,14 @@ registered.
 
 ## Protocol version 2
 
-Approved by the project owner on 2026-12-30 (spec 2.0). Milestones 1 to 3 of 4
-are built: the protocol, the database, the engine and the Bluetooth connections.
-The key exchange and passive scanning on Windows have not run on real hardware.
+Approved by the project owner on 2026-12-30 (spec 2.0). All 4 milestones are
+built and tested with the simulator. **None of it has been tried with a real
+phone**, and Windows has not been built or run.
 
-**Do not run this version on the real database yet** (`npm run tauri dev`, or a
-new build). It upgrades the database and blacklists every registration, and
-nothing can be registered again until milestone 4 (the **Matches** buttons) is
-built. The previously built app is unchanged.
-For the same reason a registration cannot be completed in `npm run sim`; the
-tests carry it out. The steps below for real phones still describe version 1.
+**The first start of this version changes the real database** (`npm run tauri
+dev`, or a new build): it blacklists every version 1 registration, so each phone
+must be registered again, with the version 2 phone app. `npm run sim` keeps its
+own data and is safe to try first.
 
 - The upgrade first copies the database to `master.v1-backup-<time>.db` beside
   it. To go back, quit the app and put that copy in place of `master.db`
@@ -58,38 +56,44 @@ each status write and its result, and never the ID of an unregistered phone.
 
 The Bluetooth library keeps every device it hears, so its list is cleared every
 hour, or sooner at the number set as **Nearby devices kept in memory** on
-Settings (500 by default, applied after a restart). It counts devices of any
+Settings (5000 by default, applied after a restart). It counts devices of any
 kind, not users, and phones are found again at once. To check this in
 a development build, run `PROXIMITY_CLEAR_SECONDS=30 npm run tauri dev`.
 
 ### With the simulator
 
 1. On **Users**, add a name. A QR code appears for 2 minutes.
-2. Choose **Scan with a simulated phone**.
-3. **Live** shows the user as Present after a few seconds.
-4. On **Simulator**, change the signal, silence the phone, duplicate it or turn
-   Bluetooth off.
+2. Choose **Scan with a simulated phone**. A 6-digit number appears.
+3. Choose **Matches**. (The simulated phone's number is on **Simulator**, which
+   the dialog covers; a real phone shows it on its own screen.)
+4. **Live** shows the user as Present after a few seconds.
+5. On **Simulator**, change the signal, silence the phone, give it a wrong code
+   or a slow clock, copy its broadcast, or turn Bluetooth off.
 
 Simulated data is kept in a `simulator` folder inside the app data folder, so it
 never mixes with real history. The simulator exists in development builds only.
 
 ## Testing with a real phone
 
-Stop the command-line scanner first, so only one computer program writes to the
-phone.
+Stop the command-line scanner first. Install the version 2 phone app, and read
+the warning under **Protocol version 2** about the database.
 
 1. Run `npm run tauri dev`. No warning banner should show.
 2. On **Users**, add a name and scan the QR code with the phone. Expected: the
-   app says the user is registered, and the phone shows "Registered".
-3. **Live** shows Present. If it stays Away, compare the signal there with
+   same 6-digit number on the phone and on this screen.
+3. Choose **Matches**. Expected: the app says the user is registered, and the
+   phone shows "Registered".
+4. **Live** shows Present. If it stays Away, compare the signal there with
    **Enter signal** on Settings (-70 dBm) and lower that setting if needed.
-4. Carry the phone out of range for two minutes, then come back. Expected:
+5. Carry the phone out of range for five minutes, then come back. Expected:
    **History** shows two visits.
-5. **Block now** on Users, keeping the phone nearby. Expected: the phone says it
+6. **Re-register** the user and scan the new code, then choose **Does not
+   match**. Expected: the old registration keeps working.
+7. **Block now** on Users, keeping the phone nearby. Expected: the phone says it
    is no longer registered, and Alerts shows a blacklisted phone heard.
-6. Turn the Mac's Bluetooth off, then on. Expected: a banner appears, then goes.
+8. Turn the Mac's Bluetooth off, then on. Expected: a banner appears, then goes.
 
-If something differs, send back the terminal output and what the screens show.
+If something differs, send back `logs/app.log` and what both screens show.
 
 ## Tests
 

@@ -7,7 +7,7 @@ use proximity_master::engine::{Action, Engine, EngineError, Settings, UserState}
 use proximity_master::protocol::to_hex;
 use proximity_master::protocol::v2::{Keys, Status};
 use proximity_master::store::queries::{AlertKind, VisitFilter, VisitStatus};
-use proximity_master::store::{DeviceStatus, Store, format_time};
+use proximity_master::store::{DeviceStatus, EventType, Store, format_time};
 use proximity_master::transport::sim::SimTransport;
 use proximity_master::transport::{Handle, Transport as _, TransportEvent};
 use tokio::sync::mpsc::UnboundedReceiver;
@@ -1063,4 +1063,38 @@ async fn pairing_goes_ahead_of_queued_statuses() {
     w.deliver(actions).await;
     let next = w.engine.tick().unwrap();
     assert!(matches!(next[..], [Action::SendStatus { .. }]), "{next:?}");
+}
+
+/// Far more than one request may return, read page by page as History does.
+#[tokio::test]
+async fn every_visit_of_a_long_history_can_be_reached() {
+    let w = World::new();
+    crowd(&w, 1000, true);
+    let writer = w.engine.store().writer();
+    let ids = w.query("SELECT id FROM devices ORDER BY id");
+    let database = w.engine.store().connection();
+    database.execute_batch("BEGIN").unwrap();
+    for round in 0..20 {
+        for kind in [EventType::Enter, EventType::Leave] {
+            for (i, id) in ids.iter().enumerate() {
+                let minute = round * 2 + i64::from(kind == EventType::Leave);
+                let at = start() + TimeDelta::minutes(minute) + TimeDelta::milliseconds(i as i64);
+                writer.add_event(kind, Some(id), Some(-60), at).unwrap();
+            }
+        }
+    }
+    database.execute_batch("COMMIT").unwrap();
+    let filter = VisitFilter::default();
+    let store = w.engine.store();
+    let mut seen = std::collections::HashSet::new();
+    for page in 0..400 {
+        let visits = store.visits(&filter, 50, page * 50).unwrap();
+        assert_eq!(visits.len(), 50, "page {page}");
+        seen.extend(visits.into_iter().map(|v| (v.user_id, v.entered)));
+    }
+    assert_eq!(seen.len(), 20_000);
+    assert!(store.visits(&filter, 50, 20_000).unwrap().is_empty());
+    let began = std::time::Instant::now();
+    store.visits(&filter, 51, 19_950).unwrap();
+    println!("oldest page: {:?}", began.elapsed());
 }

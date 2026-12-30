@@ -5,7 +5,7 @@
 
   const PAGE = 50;
   const labels = {
-    conflict: '⚠ Conflict: two phones used one ID',
+    conflict: '⚠ Old conflict: two phones used one ID',
     blacklistedSeen: '⛔ Blacklisted phone heard',
     invalidSeen: '⚠ Invalid broadcasts using this ID',
   };
