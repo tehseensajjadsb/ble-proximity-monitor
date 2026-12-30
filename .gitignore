@@ -1,0 +1,22 @@
+# Each app and docs/source also has its own .gitignore for its build output.
+
+# Operating system and editor files
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+
+# Local tool settings
+.serena/
+
+# Never commit secrets, signing keys, databases or logs
+.env
+.env.*
+*.jks
+*.keystore
+*.p12
+*.pem
+*.db
+*.db-*
+*.log
