@@ -11,6 +11,18 @@ heard afterwards, and scanning stopping and starting again. The owner confirmed
 that the phone showed the right status both when registered and when no longer
 registered.
 
+## Protocol version 2
+
+Approved by the project owner on 2026-12-30 (spec 2.0). **The app still runs
+version 1.** Milestone 1 of 4 is built: `src-tauri/src/protocol/v2.rs` has the
+frames, codes, key exchange, signed status and QR code, and its tests cover
+every value in spec section 4.8. Nothing uses it yet. P-256, HMAC, HKDF and
+SHA-256 come from the RustCrypto crates.
+
+Not proven, because the owner dropped both tests for lack of devices: that one
+desktop hears 1000 phones in a room, and that a phone's code keeps changing
+through a long lock.
+
 ## Running
 
 Needs Rust and Node 22.12 or later (`.nvmrc`; `nvm use` picks it up).

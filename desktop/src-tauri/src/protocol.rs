@@ -1,6 +1,11 @@
-//! Bluetooth protocol, version 1 (spec section 4). No I/O and no UI code.
+//! Bluetooth protocol (spec section 4). No I/O and no UI code.
+//!
+//! This file is version 1, which the app still runs. Version 2 is in [`v2`];
+//! version 1 goes when the engine moves to it.
 
 use uuid::{Uuid, uuid};
+
+pub mod v2;
 
 pub const FRAME_PREFIX: [u8; 4] = [0xe7, 0x07, 0xf5, 0x6e];
 /// High four bits: version 1. Low four bits: type 1, phone identity.
