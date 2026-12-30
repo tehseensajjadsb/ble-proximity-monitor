@@ -5,7 +5,7 @@
 | Working name | Beacon (may change, see section 2) |
 | Platform | Android only |
 | Counterpart | Desktop app ("the master"), working name Sentinel, specified in `desktop-spec.md` |
-| Spec version | 1.0, 2026-12-29 |
+| Spec version | 2.0, 2026-12-30 |
 | Stage | Prototype |
 
 This file is self-contained. You do not need the desktop spec to build the phone app.
@@ -22,7 +22,7 @@ The phone app has three jobs:
 2. Broadcast that ID reliably, including with the screen locked.
 3. Show the status that the master sends back.
 
-The phone app makes no decisions about distance, presence, conflicts or history. The master owns all of that.
+The phone app makes no decisions about distance, presence or history. The master owns all of that.
 
 ### Out of scope for version 1
 
@@ -30,7 +30,7 @@ Do not build these:
 
 - iPhone support
 - Accounts, a server or any internet feature
-- Shared secrets, rotating codes or any authentication
+- Any authentication beyond section 4
 - History or distance on the phone
 - Registering with more than one master
 - Keeping an ID after a reinstall or on a new phone
@@ -74,94 +74,183 @@ Do not build these:
 Registration and broadcasting must work with no internet connection. The bundled ML Kit model is needed for this, because the other version downloads its model.
 
 <!-- PROTOCOL-START -->
-## 4. Bluetooth protocol, version 1
+## 4. Bluetooth protocol, version 2
 
-This section is identical in both specs. Do not change it in one place only. A change needs a new protocol version and an update to both files.
+This section is identical in both specs. Do not change it in one place only. A change needs a new protocol version and an update to both files. Version 2 was approved by the project owner on 2026-12-30 and replaces version 1, which is no longer accepted.
 
 ### 4.1 Roles
 
-- The **phone** broadcasts its identity, and hosts a small GATT server that accepts a status.
-- The **master** scans, and connects briefly to write a status.
-- There is no pairing or bonding.
+- The **phone** broadcasts its identity, and hosts a small GATT server for registration and status.
+- The **master** scans, and connects briefly to register a phone or write a status.
+- There is no Bluetooth pairing or bonding. "Pairing" below means this protocol's own key exchange.
 
-### 4.2 Constants
+### 4.2 Constants and notation
 
 | Name | Value |
 |---|---|
-| `FRAME_PREFIX` | `e707f56e` (4 bytes) |
-| `FRAME_VERSION_TYPE` | `11` (1 byte: high 4 bits are version 1, low 4 bits are type 1, "phone identity") |
-| `STATUS_SERVICE_UUID` | `bd849a75-c99f-4a29-93ce-c2c4a7da3490` |
-| `STATUS_CHARACTERISTIC_UUID` | `08c26f35-1c06-446c-b461-0c3fe8ad2e3c` |
+| `FRAME_PREFIX` | `e707f56e` (unchanged) |
+| Frame type, identity | `21` |
+| Frame type, pairing | `22` |
+| `STATUS_SERVICE_UUID` | `bd849a75-c99f-4a29-93ce-c2c4a7da3490` (unchanged) |
+| `STATUS_CHARACTERISTIC_UUID` | `08c26f35-1c06-446c-b461-0c3fe8ad2e3c` (unchanged) |
+| `PAIR_CHARACTERISTIC_UUID` | `5a0c4c1e-7d0b-4c55-9d0e-3f1b6a2f8e47` (new, same service) |
 
-### 4.3 Identity frame (phone to master)
+- `HMAC` is HMAC-SHA256. `[n]` means the first n bytes. `|` joins bytes. Quoted text is ASCII with no terminator.
+- Integers are big-endian. `ID` is the 6 raw bytes of the device ID.
+- Public keys are P-256 points written as X then Y, 64 bytes, without the `04` prefix. Each side must reject a point that is not on the curve.
+- Compare tags and codes in constant time.
 
-The frame is 16 bytes, broadcast as one 128-bit service UUID.
+### 4.3 Frames (phone to master)
 
-| Bytes | Field | Meaning |
+Both frames are 16 bytes, sent as one 128-bit service UUID, broadcast as described below.
+
+| Bytes | Identity frame | Pairing frame |
 |---|---|---|
-| 0-3 | Prefix | `FRAME_PREFIX` |
-| 4 | Version and type | `FRAME_VERSION_TYPE` |
-| 5-10 | Device ID | 6 random bytes, issued by the master in the QR code |
-| 11-14 | Instance ID | 4 random bytes, created by the phone app once per install |
-| 15 | Flags | Send `00`. The receiver must ignore the value. |
+| 0-3 | Prefix | Prefix |
+| 4 | `21` | `22` |
+| 5-10 | Device ID | Device ID |
+| 11-15 | `HMAC(K_adv, "proximity/2 adv" \| ID \| slot)[5]` | `C[5]`, see section 4.5 |
 
-**Byte order:** byte 0 is the first pair of hex digits in the UUID's normal text form. The operating system reverses the bytes on air. Do not reverse them yourself.
+`slot` is the UTC Unix time in seconds divided by 900, rounded down, as 4 bytes.
 
-**Test vectors.** Both apps must have unit tests for all three:
-
-| Device ID | Instance ID | Service UUID |
-|---|---|---|
-| `7f3c9a524b1e` | `a1b2c3d4` | `e707f56e-117f-3c9a-524b-1ea1b2c3d400` |
-| `7f3c9a524b1e` | `0badf00d` | `e707f56e-117f-3c9a-524b-1e0badf00d00` |
-| `000000000001` | `ffffffff` | `e707f56e-1100-0000-0000-01ffffffff00` |
-
-The result is not a standards-compliant random UUID. Do not validate its version or variant bits.
+**Byte order:** byte 0 is the first pair of hex digits in the UUID's normal text form. The operating system reverses the bytes on air. Do not reverse them yourself. Do not validate the UUID's version or variant bits.
 
 **Advertisement rules:**
 
-- Connectable legacy advertising, containing the identity frame UUID.
+- Connectable legacy advertising, containing one frame UUID, every 1 second.
 - Do not include the device name, manufacturer data, service data or `STATUS_SERVICE_UUID`. The space is limited to 31 bytes.
+- The phone must keep broadcasting in every status, or the master cannot reach it.
+
+**Master rules for an identity frame:**
+
+1. Unknown device ID: ignore, store nothing.
+2. Accept the code for the current slot, the one before or the one after.
+3. Reject a slot older than the newest already accepted for that device. Save that slot in the database.
+4. A frame with a wrong code never changes presence, status or history. It creates no conflict and no delivery record.
+5. If a wrong code matches a slot within 24 hours either way, show "Phone clock is wrong" for that user, unless a valid code was heard in the last minute; then treat it as rule 6 does. Check this at most once a minute per device.
+6. If other wrong codes for one ID continue for a minute, write one alert, "Invalid broadcasts using this ID", at most every 10 minutes.
+7. Cache the three valid codes per device, so that a sighting normally costs a comparison and not an HMAC.
 
 ### 4.4 QR code (master to phone)
 
 The QR code contains UTF-8 JSON:
 
 ```json
-{ "v": 1, "id": "7f3c9a524b1e" }
+{ "v": 2, "id": "7f3c9a524b1e", "s": "000102030405060708090a0b0c0d0e0f" }
 ```
 
-- `v` must be the number 1.
+`s` is `S`, 16 bytes from a secure random generator, as 32 lowercase hex characters. It is used once and never logged.
+
+- `v` must be the number 2.
 - `id` is the device ID: exactly 12 lowercase hex characters.
-- The phone ignores unknown fields, and rejects any other `v` or a malformed `id`.
+- The phone ignores unknown fields, and rejects any other `v`, or a malformed `id` or `s`.
 
-### 4.5 Status (master to phone)
+### 4.5 Registration
 
-The phone hosts `STATUS_SERVICE_UUID` with one characteristic, `STATUS_CHARACTERISTIC_UUID`. It supports write with response, and needs no encryption or pairing.
+The phone makes a new P-256 key pair and 16 random bytes `r` for each attempt, and computes `C = SHA256(PhonePub | r)`. It broadcasts the pairing frame. The desktop makes a new key pair for each attempt.
 
-The value is exactly 2 bytes:
-
-| Byte | Field | Values |
+| Step | Who | What |
 |---|---|---|
-| 0 | Version | `01` |
-| 1 | Status | `01` active, `02` conflict, `03` replaced |
+| 1 | Desktop | Hears a pairing frame for the pending ID and connects |
+| 2 | Desktop reads | `C` (32 bytes). Its first 5 bytes must match the frame. |
+| 3 | Desktop writes | `MasterPub \| HMAC(S, "proximity/2 master" \| ID \| C \| MasterPub)[16]` (80 bytes) |
+| 4 | Phone | Checks the tag. If it is wrong: refuse, reveal nothing, start again with new keys. |
+| 5 | Desktop reads | `PhonePub \| r \| HMAC(K_status, "proximity/2 phone" \| T)[16]` (96 bytes) |
+| 6 | Desktop | Checks `C`, then the tag. If either is wrong: drop this phone and keep listening. |
+| 7 | Both | Show the check number. The desktop disconnects. |
+| 8 | Operator | Compares the two screens, then chooses **Matches** or **Does not match** |
+| 9 | Desktop | On **Matches**: one transaction activates the device and blacklists the old one, then a signed `active` is sent |
 
-- A wrong length is rejected with GATT error `0x0D` (invalid attribute length).
-- An unknown version or status is acknowledged and ignored.
-- Writing the same status again is harmless.
+Key derivation, on both sides:
+
+```
+Z      = the X coordinate of the ECDH result, 32 bytes
+T      = ID | C | MasterPub | PhonePub | r
+keys   = HKDF-SHA256(salt = S, input = Z, info = "proximity/2 keys" | T, length = 64)
+K_adv  = keys[0..32]      K_status = keys[32..64]
+check  = the first 8 bytes of HMAC(K_status, "proximity/2 check" | T), as a number, modulo 1000000, shown as 6 digits
+```
+
+Rules:
+
+- The value read in step 5 is available only after a valid step 3, on the same connection. Before that, a read returns `C`.
+- Values are longer than one default Bluetooth packet. The phone must support reads at an offset and prepared (long) writes on this characteristic only.
+- **Does not match**, cancelling, or 2 minutes passing discards the ID, `S` and all keys. A new attempt needs a new QR code.
+- The phone **keeps its old ID and keys** until it receives a valid signed `active` for the new one.
+- Before step 7, a registration that is 3 minutes old is discarded.
+- From step 7 the new ID and keys are saved, and are discarded only when a later scan also reaches step 7, or by the user cancelling. A timer never discards them. A later scan that fails before step 7 leaves them as they were.
+- While both are held, the phone broadcasts the **new** ID if its scan is less than 3 minutes old, or it has no old ID, or its old ID has received a valid signed `replaced`. Otherwise it broadcasts the **old** ID. This is worked out from saved state, so that it survives a restart.
+- The phone starts sending identity frames for the new ID at step 7. The desktop does not log them before step 9.
+- `C` comes first so that an attacker in the middle cannot search for keys that give the same check number. Do not change the order.
+- The phone answers step 3 once per attempt, across all connections. Any further write is refused and changes nothing.
+- After step 7 the desktop accepts no other phone for that ID.
+
+### 4.6 Status (master to phone)
+
+14 bytes, written with response:
+
+| Bytes | Field |
+|---|---|
+| 0 | `02` |
+| 1 | `01` active, `03` replaced. `02` is no longer used. |
+| 2-5 | Counter |
+| 6-13 | `HMAC(K_status, "proximity/2 status" \| ID \| bytes 0-5)[8]` |
+
+- The desktop saves an increased counter **before** each send, including retries.
+- The phone accepts only a correct tag and a counter higher than the last accepted one. It saves the counter with the status.
+- A write with a wrong tag or an old counter is acknowledged and ignored, so that it tells an attacker nothing. A wrong length gets error `0x0D`.
+- The keys of a blacklisted device are kept, so that `replaced` can still be signed.
+
+**Delivery:**
+
+- Save each device's last delivered status in the database. Send only when the wanted one differs. A restart sends nothing.
+- Order: a new registration first, then `replaced`, then everything else.
+- After three failures in a row, try that phone at most every 10 minutes. Exception: for 10 minutes after **Matches**, retry the new ID's `active` and the old ID's `replaced` every 30 seconds.
+- Send only in answer to a frame with a valid code. This also bounds the delivery records to registered devices.
 
 | Status | Meaning |
 |---|---|
 | Active | Registered and working |
-| Conflict | Another phone is using the same ID. Neither is logged. |
 | Replaced | This ID is blacklisted. The phone needs a new QR code. |
 
-The phone must keep broadcasting in every status, or the master cannot reach it to send an update.
+### 4.7 Known limitations
 
-### 4.6 Known limitations
+- **Replay:** a copied broadcast works until its code expires: up to 30 minutes, or 45 if the phone's clock runs ahead.
+- **Relay:** someone who forwards a real phone's broadcasts live to another place is not detected.
+- **Lending:** a user can hand their phone to somebody else.
+- **The laptop:** anyone who can read the desktop's database file can read the keys.
+- **Tracking:** the device ID is still sent openly.
+- **Jamming:** radio interference can still make phones seem away.
 
-- IDs are broadcast openly, so someone nearby can copy one.
-- Status writes are not authenticated, so someone nearby can send a false status. This only affects what the phone displays.
-- Version 1 must not be used for access control, unlocking or proof of attendance.
+This system must not be used for access control, unlocking or proof of attendance.
+
+### 4.8 Test vectors
+
+Both apps must have unit tests for every value below, including rejection of each tag and code with one bit changed.
+
+The key exchange code behind these was checked against a NIST P-256 vector and an RFC 5869 vector. The private keys are for tests only.
+
+| Name | Value |
+|---|---|
+| ID | `7f3c9a524b1e` |
+| S | `000102030405060708090a0b0c0d0e0f` |
+| r | `101112131415161718191a1b1c1d1e1f` |
+| phone_priv | `06c805fb5175e8f9625a037b6667056f01713403c17c4a48147ab6d0bb3d52a8` |
+| phone_pub | `9685ee9bc7268d0bac1ce3551bbaf1bdac035cb1539a4add368051fec595d5040bd67bd1085b843ab42289515cdd43b60104b0b9785e8f169881064f7e443a1e` |
+| master_priv | `9c2dfb8198496c7ef16e55ef6ec7926ae23563d94303f38da4df261b15b5b24c` |
+| master_pub | `564c1894909735f6fe4972b99e484706fb9500b71d87aa4578221c62d1583cbc7939ff64719add8c534a30758e4ce80d6a15843e3509f1585dfd9d276ec28053` |
+| commit | `6feb1121079d701596b8afb618948a1b8407ad4afddc6fb8720d9f78908abdb7` |
+| master_tag | `b708a58bd18f2af25df2c7937633dd05` |
+| Z | `b3c7edcafc740a8dd3dc95a57123da54488c71e72a078956d6af17fecd567df3` |
+| K_adv | `65815eb48a2ac98edd76d662c0e600deb17580f957de878f069c83253f2e53a3` |
+| K_status | `d5a9b0cf2975addbb8d3b2454a552c29d249ded3c068cdf8a8c9212347aa5019` |
+| phone_tag | `c83acd3b997145372b6932e16bf7e38c` |
+| Check number | `687052` |
+| Pairing frame | `e707f56e-227f-3c9a-524b-1e6feb112107` |
+| Identity frame, slot 2000000 | `e707f56e-217f-3c9a-524b-1e182003feb6` |
+| Identity frame, slot 2000001 | `e707f56e-217f-3c9a-524b-1ea1f5e113a9` |
+| Status: active, counter 1 | `0201000000010874c2d83a204309` |
+| Status: replaced, counter 2 | `0203000000022692e21d53dde01a` |
 <!-- PROTOCOL-END -->
 
 ## 5. Architecture
@@ -182,18 +271,22 @@ Store one JSON file, `state.json`, in `context.noBackupFilesDir`, written with `
 
 ```json
 {
-  "instanceId": "a1b2c3d4",
   "deviceId": "7f3c9a524b1e",
   "status": "active",
   "broadcastEnabled": true,
   "registeredAt": "2026-12-29T17:48:00.000Z",
-  "statusAt": "2026-12-29T17:48:04.000Z"
+  "statusAt": "2026-12-29T17:48:04.000Z",
+  "statusCounter": 1,
+  "pending": null
 }
 ```
 
-- `instanceId`: created with `SecureRandom` on first launch. It never changes for the life of the install, including when a new QR code is scanned.
+- `pending`: the device ID, scan time and last accepted counter of a registration whose check number has been shown but which is not yet confirmed, or null. An attempt that has not got that far is kept in memory only. The current ID stays in `deviceId` until then.
+- `K_adv` and `K_status` are imported into Android Keystore as non-exportable HMAC keys, under aliases for current and pending. They are never in this file or in a log. Delete a set only when section 4.5 says it is discarded or replaced. `S` and the key pair are kept in memory only.
+- `statusCounter`: the last accepted counter.
+- A state file from version 1 becomes `replaced` with no broadcasting, and the app asks for a new code.
 - `deviceId`: null until a QR code is scanned.
-- `status`: `unregistered`, `waiting`, `active`, `conflict` or `replaced`.
+- `status`: `unregistered`, `waiting`, `active` or `replaced`.
 
 Nothing may survive a reinstall or move to another phone:
 
@@ -208,12 +301,15 @@ This is deliberate. A reinstall or a new phone must always be registered again w
 1. The user opens the QR scanner and scans the code on the master's screen.
 2. The app validates the payload using section 4.4.
 3. If this phone already has an ID, it asks for confirmation before replacing it.
-4. It saves the new `deviceId`, sets `status` to `waiting`, and starts broadcasting immediately.
-5. When the master writes `active`, the app shows that registration succeeded.
+4. It shows `waiting` and starts broadcasting the pairing frame immediately.
+5. After the key exchange in section 4.5 it saves the new ID as `pending` with its keys, then shows the 6-digit check number and asks the user to compare it with the laptop.
+6. When the master writes a valid signed `active`, the pending ID and keys replace the old ones, and the app shows that registration succeeded.
+7. If that has not happened 3 minutes after the scan, it follows section 4.5: it discards an attempt without keys, or keeps the new keys and chooses which ID to broadcast. With no old ID it keeps broadcasting the new one and shows "Not confirmed yet. Keep the phone near the laptop, or scan a new code." The status screen offers **Cancel** while a registration is waiting. Once a check number has been shown, Cancel first warns: "If the laptop already says registered, this phone will have to be registered again."
 
 Rules:
 
-- The master's QR code is valid for 2 minutes. If `waiting` lasts longer than that, show: "Not confirmed yet. Keep the phone near the laptop, or scan a new code." Keep broadcasting.
+- The master's QR code is valid for 2 minutes. If `waiting` lasts longer than that, show: "Not confirmed yet. Keep the phone near the laptop, or scan a new code." Then follow step 7.
+- If the old ID is `replaced` while new keys are held, keep showing `waiting` for 3 minutes. If no `active` has come by then, show `replaced` and ask for a new code, but keep the new keys.
 - An invalid code shows a short message and scanning continues.
 - A new code can be scanned in any status.
 
@@ -230,12 +326,13 @@ Rules:
 
 | Setting | Value |
 |---|---|
-| Mode | `ADVERTISE_MODE_BALANCED` |
+| Interval | 1 second (`AdvertisingSetParameters.INTERVAL_HIGH`) |
 | Power | `ADVERTISE_TX_POWER_MEDIUM` |
 | Connectable | true |
 | Timeout | 0 (no limit) |
-| Data | The identity frame as one service UUID, with name and power level excluded |
+| Data | The current frame as one service UUID, with name and power level excluded |
 
+- Change the code at every slot boundary (section 4.3), also while the phone is locked and idle. Replace the data without stopping the advertisement. Use an alarm that is allowed while idle, and recompute at once after a reboot, a clock change, or the service restarting. Log each change, so that a missed slot can be seen.
 - Handle every `onStartFailure` code. Retry after 5, 15, 30 and then every 60 seconds, except when the feature is unsupported.
 - When Bluetooth is turned off, stop cleanly and show it in the UI and notification. When it returns, reopen the GATT server and start advertising again.
 - When the master disconnects, make sure advertising is still running. Restart it if needed, because a connection can end it on some phones.
@@ -244,8 +341,8 @@ Rules:
 ### GATT server
 
 - Open it before advertising starts, and wait for `onServiceAdded`.
-- Accept writes as defined in section 4.5, and always send a response when one is requested.
-- Reject reads, prepared writes and non-zero offsets with a suitable GATT error.
+- Accept writes as defined in sections 4.5 and 4.6, and always send a response when one is requested.
+- On the pairing characteristic, support reads at an offset and prepared writes, only while a registration is pending. Keep each connection's progress separate. Everywhere else, reject reads, prepared writes and non-zero offsets with a suitable GATT error.
 - Save an accepted status to `state.json` before updating the UI.
 - Ignore status writes while no device ID is stored.
 
@@ -298,19 +395,19 @@ There are two screens. Keep them simple.
 | `unregistered` | Not registered | Scan the code shown on your laptop. |
 | `waiting` | Waiting for confirmation | Keep the phone near the laptop. |
 | `active` | Registered | This phone is broadcasting its ID to nearby devices. |
-| `conflict` | Blocked: duplicate ID | Another phone is using this ID. Neither is being logged. Ask the operator to register this phone again. |
 | `replaced` | No longer registered | This ID has been retired. Scan a new code to continue. |
 
 Also show:
 
 - Whether broadcasting is on, stopped or unavailable, with a Start or Stop button
 - When the last status was received
-- The device ID and instance ID in small text, for support
+- The device ID in small text, for support
+- The check number, large, while a registration waits for the operator
 - Warnings for Bluetooth off, missing permissions and battery optimisation
 
 Rules:
 
-- `conflict` and `replaced` must be obvious, using an icon and text as well as colour. The notification must change too.
+- `replaced` must be obvious, using an icon and text as well as colour. The notification must change too.
 - A status can be out of date when the phone is away from the master. Show when it was received, and do not present it as live.
 - The app must say plainly that it lets a laptop log when this phone is nearby. Broadcasting must never be hidden.
 
@@ -318,7 +415,7 @@ Rules:
 
 ### Milestone 0: feasibility test
 
-Do this first. Build a minimal app containing the real `BroadcastService`, using the first test vector instead of a scanned code. It should log each status write with its time.
+Do this first. Build a minimal app containing the real `BroadcastService`, using the ID and keys in section 4.8 instead of a scanned code. It should log each status write with its time.
 
 A person tests it on a Samsung Galaxy S24, using either the desktop feasibility scanner or a generic BLE tool on another device, such as nRF Connect.
 
@@ -326,12 +423,14 @@ A person tests it on a Samsung Galaxy S24, using either the desktop feasibility 
 |---|---|
 | Phone locked for at least 3 hours, within range | No gap of 60 seconds or more |
 | Status written while the phone is locked | Received and logged |
-| Advertised UUID | Exactly `e707f56e-117f-3c9a-524b-1ea1b2c3d400` |
+| Advertised UUID | Exactly the identity frame for the current slot, with the keys in section 4.8 |
 | Broadcasting after a connection ends | Continues |
 
 You cannot run this without hardware, because the Android emulator is not a substitute for a real Bluetooth radio. Provide the APK and instructions, and continue with milestones 1 and 2. **Do not report milestone 0 as passed until a person confirms it.** If it fails, stop and report before doing more Bluetooth work.
 
 ### Later milestones
+
+The version 2 protocol changes were approved on 2026-12-30. The project owner dropped its crowd test and its 2-hour locked-phone test, for lack of devices. So it is **not known** whether one desktop hears 1000 phones in a room, or whether the code keeps changing through a long lock. Say so in the README. Do not claim either.
 
 1. `protocol` and `state`, with unit tests
 2. Scan and status screens, with previews for every status
@@ -346,8 +445,8 @@ Automate 1 to 6.
 
 1. All three frame test vectors pass.
 2. QR parsing accepts the example and extra fields. It rejects a wrong version, uppercase hex, a wrong length, and text that is not JSON.
-3. Status parsing accepts the three valid values, ignores unknown ones, and rejects a wrong length.
-4. The instance ID stays the same when a new QR code is scanned.
+3. Status parsing accepts the two valid values with a correct tag and a higher counter, ignores everything else, and rejects a wrong length.
+4. The old ID and keys survive a scan that is never confirmed, and are replaced only by a valid `active`.
 5. State survives the process being killed.
 6. Every status shows the correct title and message.
 
@@ -356,8 +455,8 @@ On a real phone:
 7. Broadcasting continues after the app is swiped away from recent apps, after a reboot, after an app update, and after Bluetooth is turned off and on.
 8. After the user stops broadcasting, a reboot does not start it again.
 9. A status written while the phone is locked appears in the notification.
-10. After an uninstall and reinstall, the app is unregistered and has a new instance ID.
-11. Two phones that scan the same QR code both show the conflict.
+10. After an uninstall and reinstall, the app is unregistered and its keys are gone.
+11. When two phones scan the same QR code, at most one is registered.
 12. Changing `branding.xml` renames the app everywhere, and the new build installs over the old one with its state intact.
 
 After a force stop in system settings, Android blocks the app until the user opens it again. This is expected.
