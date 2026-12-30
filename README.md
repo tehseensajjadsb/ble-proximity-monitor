@@ -32,30 +32,96 @@ internet connection, and no Bluetooth pairing.
 5. The desktop app records arrivals and departures, and can tell a phone that its registration has
    ended.
 
-## Getting started
+## Build requirements
 
 ### Desktop app
 
-Needs Rust and Node 22.12 or later.
+| Needed | Version | Notes |
+| --- | --- | --- |
+| [Node.js](https://nodejs.org) | 22.12 or later | With `nvm`, run `nvm use` in `desktop/` |
+| [Rust](https://rustup.rs) | Current stable (built with 1.101.0) | Installed with `rustup` |
+| Bluetooth adapter | Bluetooth Low Energy | |
 
-```sh
-cd desktop
-npm install
-npm run tauri dev    # real Bluetooth
-npm run sim          # simulated phones, with separate data
-```
+Each operating system also needs:
 
-On macOS, the terminal needs Bluetooth permission. More in the [desktop notes](desktop/README.md).
+| System | Also install | State |
+| --- | --- | --- |
+| macOS | Xcode Command Line Tools: `xcode-select --install` | Built and tried on Apple Silicon |
+| Windows 10 or later | Visual Studio C++ Build Tools and the MSVC Rust toolchain | Not built or tried |
+| Linux | [Tauri's system packages](https://v2.tauri.app/start/prerequisites/), BlueZ and the D-Bus development package (`libdbus-1-dev` on Debian and Ubuntu) | Not built or tried |
 
 ### Phone app
 
-Needs JDK 17 or later and the Android SDK (platform 37.2), with `ANDROID_HOME` set.
+| Needed | Version | Notes |
+| --- | --- | --- |
+| JDK | 17 or later (built with 21) | |
+| Android SDK | Platform 37.2 | `ANDROID_HOME` must point to it |
+| Gradle | Not needed | The included `gradlew` downloads it |
+| Android phone | Android 8.0 or later, able to advertise over Bluetooth Low Energy | An emulator has no radio |
 
-```sh
-cd mobile
-./gradlew assembleDebug
-adb install -r app/build/outputs/apk/debug/app-debug.apk
-```
+The first build of either app needs the internet to fetch dependencies. The built apps do not.
+
+## Building the desktop app
+
+1. Get the code and the dependencies.
+
+   ```sh
+   git clone https://github.com/tehseensajjadsb/ble-proximity-monitor.git
+   cd ble-proximity-monitor/desktop
+   npm install
+   ```
+
+2. Run it.
+
+   ```sh
+   npm run tauri dev    # real Bluetooth
+   npm run sim          # simulated phones, with separate data
+   ```
+
+   On macOS, allow Bluetooth for the terminal in System Settings, under Privacy & Security.
+
+3. Build an installer. Each system builds its own.
+
+   ```sh
+   scripts/build-release.sh    # macOS; leaves your folder names out of the app
+   npm run tauri build         # Windows and Linux
+   ```
+
+   The results are in `desktop/src-tauri/target/release/bundle/`. The Mac app is not notarised, so
+   another Mac asks for confirmation under Privacy & Security before opening it.
+
+More in the [desktop notes](desktop/README.md).
+
+## Building the phone app
+
+1. Install the Android SDK. On a Mac:
+
+   ```sh
+   brew install --cask android-commandlinetools
+   sdkmanager --licenses
+   sdkmanager "platform-tools" "platforms;android-37.2"
+   export ANDROID_HOME=/opt/homebrew/share/android-commandlinetools
+   ```
+
+   Android Studio's SDK Manager does the same on any system.
+
+2. Build the app.
+
+   ```sh
+   cd mobile
+   ./gradlew assembleDebug
+   ```
+
+   The result is `mobile/app/build/outputs/apk/debug/app-debug.apk`.
+
+3. Turn on USB debugging on the phone, connect it, and install.
+
+   ```sh
+   adb install -r app/build/outputs/apk/debug/app-debug.apk
+   ```
+
+The APK is a debug build signed with the building computer's key, so a build from another computer
+does not install over it: uninstall first, then register the phone again.
 
 More in the [phone notes](mobile/README.md).
 
