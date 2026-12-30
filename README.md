@@ -87,7 +87,15 @@ The first build of either app needs the internet to fetch dependencies. The buil
    npm run tauri build         # Windows and Linux
    ```
 
-   The results are in `desktop/src-tauri/target/release/bundle/`. The Mac app is not notarised, so
+   For one Mac app that runs on both Apple Silicon and Intel:
+
+   ```sh
+   rustup target add x86_64-apple-darwin
+   scripts/build-release.sh --target universal-apple-darwin
+   ```
+
+   The results are in `desktop/src-tauri/target/release/bundle/`, or under
+   `target/universal-apple-darwin/` for the universal build. The Mac app is not notarised, so
    another Mac asks for confirmation under Privacy & Security before opening it.
 
 More in the [desktop notes](desktop/README.md).
