@@ -78,12 +78,15 @@ data class DeviceState(
 
     fun cancelled(): DeviceState = copy(pending = null)
 
-    /** The pending ID replaces the current one, on the desktop's signed `active`. */
-    fun confirmed(counter: Long, now: String): DeviceState {
+    /**
+     * The pending ID replaces the current one, on a signed status under its own keys: `active`,
+     * or `replaced` if the desktop has already retired it.
+     */
+    fun settled(result: DeviceStatus, counter: Long, now: String): DeviceState {
         val next = pending ?: return this
         return copy(
             deviceId = next.deviceId,
-            status = DeviceStatus.ACTIVE,
+            status = result,
             registeredAt = next.scannedAt,
             statusAt = now,
             statusCounter = counter,

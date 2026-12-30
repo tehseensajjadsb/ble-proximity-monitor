@@ -246,11 +246,30 @@ class DeviceStoreTest {
     }
 
     @Test
-    fun aSignedReplacedForThePendingIdOnlyMovesItsCounter() {
+    fun aSignedReplacedForThePendingIdMakesItCurrentAndReplaced() {
         val store = waiting()
-        store.write(second, status(second, keys(5), 3, 4))
-        assertEquals(4L, store.state.value.pending?.statusCounter)
-        assertEquals(DeviceStatus.ACTIVE, store.state.value.status)
+        assertEquals(GattError.SUCCESS, store.write(second, status(second, keys(5), 3, 4)))
+        val state = store.state.value
+        assertEquals(second, state.deviceId)
+        assertEquals(DeviceStatus.REPLACED, state.status)
+        assertEquals(4L, state.statusCounter)
+        assertNull(state.pending)
+        assertEquals(setOf(state.keySlot), slots.held.keys)
+        assertNotNull(store.identityKey(second))
+    }
+
+    @Test
+    fun scanningThePendingIdAgainStartsAnAttemptAndKeepsItsKeys() {
+        val store = waiting()
+        val before = store.state.value
+        store.scanned(second, scannedAt)
+        assertEquals(second, store.attempt.value?.deviceId)
+        assertEquals(before, store.state.value)
+        assertEquals(2, slots.held.size)
+        assertTrue(store.exchanged(second, keys(9)))
+        assertEquals(2, slots.held.size)
+        store.write(second, status(second, keys(9), 1, 1))
+        assertEquals(second, store.state.value.deviceId)
     }
 
     @Test

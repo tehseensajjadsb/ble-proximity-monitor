@@ -35,7 +35,11 @@ class DeviceStore(private val file: StateFile, private val keys: KeySlots) {
     fun scanned(deviceId: String, now: String): Boolean {
         require(IdentityFrame.isDeviceId(deviceId)) { "not a device ID" }
         val state = mutableState.value
-        if (slotOf(deviceId) != null) return publish(state.copy(broadcastEnabled = true))
+        // The pending ID may be scanned again, to retry an exchange the desktop never finished.
+        // Its saved keys stay until the new attempt has keys of its own.
+        val held = state.deviceId == deviceId && state.pending?.deviceId != deviceId &&
+            slotOf(deviceId) != null
+        if (held) return publish(state.copy(broadcastEnabled = true))
         mutableAttempt.value = Attempt(deviceId, now)
         return true
     }
@@ -97,26 +101,20 @@ class DeviceStore(private val file: StateFile, private val keys: KeySlots) {
         val result = SignedStatus.evaluate(preparedWrite, offset, value, id, key, counter)
         if (result == SignedStatus.Unverifiable) return GattError.UNLIKELY_ERROR
         if (result !is SignedStatus.Accepted) return GattError.SUCCESS
-        return when {
-            pending == null -> answer(publish(state.withStatus(result, now)))
-            result.status == SignedMasterStatus.ACTIVE -> confirm(result.counter, now)
-            // Only a later exchange or the user discards a pending registration.
-            else -> answer(publish(state.copy(pending = pending.copy(statusCounter = result.counter))))
+        val status = when (result.status) {
+            SignedMasterStatus.ACTIVE -> DeviceStatus.ACTIVE
+            SignedMasterStatus.REPLACED -> DeviceStatus.REPLACED
+        }
+        return if (pending != null) {
+            settle(status, result.counter, now)
+        } else {
+            answer(publish(state.copy(status = status, statusAt = now, statusCounter = result.counter)))
         }
     }
 
-    private fun DeviceState.withStatus(result: SignedStatus.Accepted, now: String) = copy(
-        status = when (result.status) {
-            SignedMasterStatus.ACTIVE -> DeviceStatus.ACTIVE
-            SignedMasterStatus.REPLACED -> DeviceStatus.REPLACED
-        },
-        statusAt = now,
-        statusCounter = result.counter,
-    )
-
-    private fun confirm(counter: Long, now: String): Int {
+    private fun settle(status: DeviceStatus, counter: Long, now: String): Int {
         val old = mutableState.value.keySlot
-        if (!publish(mutableState.value.confirmed(counter, now))) return GattError.UNLIKELY_ERROR
+        if (!publish(mutableState.value.settled(status, counter, now))) return GattError.UNLIKELY_ERROR
         keys.delete(old)
         return GattError.SUCCESS
     }

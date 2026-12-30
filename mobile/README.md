@@ -159,7 +159,6 @@ Details of the stored state that the spec leaves open:
 - `waiting` is worked out, not stored, so that the current ID keeps its status.
 - There are three sets of Keystore keys, so that a new exchange never writes over
   a set in use. `keys` in `state.json`, on the ID and on `pending`, names each.
-- A signed `replaced` for a pending ID only moves its counter.
 - A status for an ID of ours whose key cannot be fetched or used is answered with
   an error, so that the desktop sends it again.
 
