@@ -192,6 +192,10 @@ or the desktop's database; times are UTC.
 - **Block now** at 07:03: `replaced` accepted with the phone locked.
 - Code changes at 07:15 and 07:30 with the screen off: the desktop accepted both,
   with no break in the visit from 07:04 to 07:32.
+- Walking away and back: the desktop recorded a departure at 07:32:50 and a new
+  arrival at 07:36:39. It was set to arrive at -70 dBm, leave at -80 dBm, with a
+  60 s leave time, not the spec's 180 s. The phone was still heard faintly while
+  away, so this shows leaving on a weak signal, not on silence.
 
 The owner reports, with no log of it, that the check numbers matched and that the
 screen texts, **Does not match** and **Cancel** behaved.
