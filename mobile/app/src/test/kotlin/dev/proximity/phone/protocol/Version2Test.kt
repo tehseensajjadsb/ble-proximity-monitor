@@ -93,6 +93,29 @@ class Version2Test {
         assertNotNull(P256.decode(P256.encode(fresh)))
     }
 
+    /** BigInteger drops leading zeros, which the 64 bytes must keep. X is zero in this point. */
+    @Test
+    fun keepsLeadingZerosInACoordinate() {
+        val point = ByteArray(32) + hexBytes("66485c780e2f83d72433bd5d84a06bb6541c2af31dae871728bf856a174f93f4")
+        assertArrayEquals(point, P256.encode(P256.decode(point)!!))
+    }
+
+    @Test
+    fun takesNoSecondWriteAfterAValidOne() {
+        val pairing = pairing()
+        assertNotNull(pairing.accept(masterPub + masterTag))
+        assertNull(pairing.accept(masterPub + masterTag))
+    }
+
+    @Test
+    fun takesNoSecondWriteAfterAnInvalidOne() {
+        for (bad in listOf((masterPub + masterTag).flipped(0), ByteArray(1))) {
+            val pairing = pairing()
+            assertNull(pairing.accept(bad))
+            assertNull(pairing.accept(masterPub + masterTag))
+        }
+    }
+
     @Test
     fun identityFrames() {
         val adv = Hmac.of(hexBytes(kAdv))

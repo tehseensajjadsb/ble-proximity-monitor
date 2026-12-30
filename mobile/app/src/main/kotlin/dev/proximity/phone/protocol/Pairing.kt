@@ -17,8 +17,11 @@ class PairingResult(
 )
 
 /**
- * The phone's side of section 4.5, for one attempt. Every attempt needs a new key pair, new
- * random bytes and a new QR code.
+ * The phone's side of section 4.5, for one attempt, and good for one write only. Every attempt
+ * needs a new key pair and new random bytes.
+ *
+ * Someone who knows S learns PhonePub and r from the answer to one write. If a second write were
+ * taken, they could first search for a key that gives the check number they want.
  */
 class Pairing(
     deviceId: String,
@@ -28,6 +31,8 @@ class Pairing(
 ) {
     private val id = Frames.idBytes(deviceId)
     private val publicKey = P256.encode(keyPair.public as ECPublicKey)
+
+    private var used = false
 
     init {
         require(secret.size == SECRET_LENGTH) { "S must be 16 bytes" }
@@ -40,9 +45,13 @@ class Pairing(
 
     /**
      * Takes the desktop's write of MasterPub and its tag. Returns null, and reveals nothing, if
-     * the length or tag is wrong or the key is not on the curve.
+     * the length or tag is wrong or the key is not on the curve, and on every call after the
+     * first, whatever became of that one.
      */
+    @Synchronized
     fun accept(write: ByteArray): PairingResult? {
+        if (used) return null
+        used = true
         if (write.size != MASTER_WRITE_LENGTH) return null
         val masterBytes = write.copyOfRange(0, P256.PUBLIC_KEY_LENGTH)
         val tag = write.copyOfRange(P256.PUBLIC_KEY_LENGTH, MASTER_WRITE_LENGTH)
