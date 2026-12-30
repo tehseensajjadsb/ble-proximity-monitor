@@ -2,6 +2,7 @@ package dev.proximity.phone.protocol
 
 import java.security.MessageDigest
 import javax.crypto.Mac
+import javax.crypto.SecretKey
 import javax.crypto.spec.SecretKeySpec
 
 /**
@@ -13,9 +14,11 @@ fun interface Hmac {
 
     companion object {
         /** For keys held in memory: the QR code's secret, and the keys during an exchange. */
-        fun of(key: ByteArray): Hmac {
-            val spec = SecretKeySpec(key, "HmacSHA256")
-            return Hmac { data -> Mac.getInstance("HmacSHA256").apply { init(spec) }.doFinal(data) }
+        fun of(key: ByteArray): Hmac = of(SecretKeySpec(key, "HmacSHA256"))
+
+        /** For a key that may not give out its bytes, as in Android Keystore. */
+        fun of(key: SecretKey): Hmac {
+            return Hmac { data -> Mac.getInstance("HmacSHA256").apply { init(key) }.doFinal(data) }
         }
     }
 }

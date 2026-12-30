@@ -23,6 +23,14 @@ sealed interface SignedStatus {
         private const val SIGNED = 6
         private const val TAG_LENGTH = 8
 
+        /** The error for a write of the wrong shape, which needs no key to judge. */
+        fun shapeError(preparedWrite: Boolean, offset: Int, value: ByteArray): Int? = when {
+            preparedWrite -> GattError.REQUEST_NOT_SUPPORTED
+            offset != 0 -> GattError.INVALID_OFFSET
+            value.size != LENGTH -> GattError.INVALID_ATTRIBUTE_LENGTH
+            else -> null
+        }
+
         /** [lastCounter] is the last one accepted under this key, or 0 if there is none. */
         fun evaluate(
             preparedWrite: Boolean,
@@ -32,9 +40,7 @@ sealed interface SignedStatus {
             statusKey: Hmac,
             lastCounter: Long,
         ): SignedStatus {
-            if (preparedWrite) return Rejected(GattError.REQUEST_NOT_SUPPORTED)
-            if (offset != 0) return Rejected(GattError.INVALID_OFFSET)
-            if (value.size != LENGTH) return Rejected(GattError.INVALID_ATTRIBUTE_LENGTH)
+            shapeError(preparedWrite, offset, value)?.let { return Rejected(it) }
             val expected = statusKey.sign(
                 ascii("proximity/2 status") + Frames.idBytes(deviceId) + value.copyOf(SIGNED),
             ).copyOf(TAG_LENGTH)

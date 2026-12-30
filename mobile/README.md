@@ -149,9 +149,20 @@ hours. A run without failures does not exercise the wake lock or the retry code.
 
 ## Protocol version 2
 
-The spec is at version 2.0. So far only its `protocol` package is built and
-tested (milestone 1, first part). The app still speaks version 1, so do not pair
-it with a desktop that speaks only version 2.
+The spec is at version 2.0. Its `protocol` package and stored
+state (milestones 1 and 2) are built and tested, but not yet used: the service
+and screens still speak version 1, so do not pair this app with a desktop that
+speaks only version 2.
+
+Details of the stored state that the spec leaves open:
+
+- `waiting` is worked out, not stored, so that the current ID keeps its status.
+- There are three sets of Keystore keys, so that a new exchange never writes over
+  a set in use. `keys` in `state.json`, on the ID and on `pending`, names each.
+- A signed `replaced` for a pending ID only moves its counter.
+
+The Keystore keys were checked once on an Android 17 emulator, with the screen
+locked. They have not been checked on a real phone or on Android 8.
 
 Not known, because the project owner dropped both tests for lack of devices:
 whether one desktop hears 1000 phones in a room, and whether the code keeps

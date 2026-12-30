@@ -1,0 +1,298 @@
+package dev.proximity.phone.state
+
+import dev.proximity.phone.protocol.DeviceKeys
+import dev.proximity.phone.protocol.GattError
+import dev.proximity.phone.protocol.Hmac
+import java.io.FileNotFoundException
+import java.io.IOException
+import java.nio.ByteBuffer
+import java.time.Instant
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class DeviceStoreTest {
+    private class FakeFile(var content: String? = null) : StateFile {
+        var readError: IOException? = null
+        var writeFails = false
+
+        override fun read(): ByteArray {
+            readError?.let { throw it }
+            return content?.encodeToByteArray() ?: throw FileNotFoundException()
+        }
+
+        override fun write(bytes: ByteArray) {
+            if (writeFails) throw IOException("disk full")
+            content = bytes.decodeToString()
+        }
+    }
+
+    private class FakeSlots : KeySlots {
+        val held = mutableMapOf<KeySlot, DeviceKeys>()
+
+        override fun put(slot: KeySlot, keys: DeviceKeys): Boolean {
+            held[slot] = keys
+            return true
+        }
+
+        override fun adv(slot: KeySlot) = held[slot]?.let { Hmac.of(it.adv) }
+
+        override fun status(slot: KeySlot) = held[slot]?.let { Hmac.of(it.status) }
+
+        override fun delete(slot: KeySlot) {
+            held.remove(slot)
+        }
+    }
+
+    private val file = FakeFile()
+    private val slots = FakeSlots()
+    private val first = "7f3c9a524b1e"
+    private val second = "000000000001"
+    private val scannedAt = "2026-12-30T10:00:00.000Z"
+
+    private fun keys(seed: Int) = DeviceKeys(ByteArray(32) { seed.toByte() }, ByteArray(32) { (seed + 1).toByte() })
+
+    private fun status(id: String, keys: DeviceKeys, code: Int, counter: Int): ByteArray {
+        val head = ByteBuffer.allocate(6).put(2).put(code.toByte()).putInt(counter).array()
+        val idBytes = ByteArray(6) { id.substring(2 * it, 2 * it + 2).toInt(16).toByte() }
+        val tag = Hmac.of(keys.status).sign("proximity/2 status".toByteArray() + idBytes + head)
+        return head + tag.copyOf(8)
+    }
+
+    private fun DeviceStore.write(onAir: String?, value: ByteArray) = receive(onAir, false, 0, value, "now")
+
+    private fun at(time: String) = Instant.parse("2026-12-30T${time}Z")
+
+    /** A store registered to [first] with the keys of seed 1. */
+    private fun registered() = DeviceStore(file, slots).apply {
+        scanned(first, scannedAt)
+        assertTrue(exchanged(first, keys(1)))
+        assertEquals(GattError.SUCCESS, write(first, status(first, keys(1), 1, 1)))
+    }
+
+    /** The same, with [second] exchanged with the keys of seed 5 and not yet confirmed. */
+    private fun waiting() = registered().apply {
+        scanned(second, scannedAt)
+        assertTrue(exchanged(second, keys(5)))
+    }
+
+    @Test
+    fun aSignedActiveMakesThePendingIdCurrent() {
+        val store = registered()
+        val state = store.state.value
+        assertEquals(first, state.deviceId)
+        assertEquals(DeviceStatus.ACTIVE, state.shownStatus(null, at("10:00:10")))
+        assertEquals(1, state.statusCounter)
+        assertNull(state.pending)
+        assertEquals(setOf(state.keySlot), slots.held.keys)
+    }
+
+    @Test
+    fun anUnfinishedAttemptIsNotSaved() {
+        val store = registered()
+        val saved = file.content
+        store.scanned(second, scannedAt)
+        assertEquals(saved, file.content)
+        assertEquals(DeviceStatus.WAITING, store.state.value.shownStatus(store.attempt.value, at("10:00:10")))
+        assertEquals(DeviceStatus.ACTIVE, store.state.value.status)
+        assertNull(DeviceStore(file, slots).attempt.value)
+    }
+
+    @Test
+    fun anAttemptRunsOutAfterThreeMinutes() {
+        val store = registered()
+        store.scanned(second, scannedAt)
+        store.expireAttempt(at("10:02:59.999"))
+        assertEquals(second, store.attempt.value?.deviceId)
+        store.expireAttempt(at("10:03:00.000"))
+        assertNull(store.attempt.value)
+        assertFalse(store.exchanged(second, keys(5)))
+        assertEquals(1, slots.held.size)
+    }
+
+    @Test
+    fun aSavedRegistrationIsNeverDiscardedByTime() {
+        val store = waiting()
+        store.expireAttempt(at("23:00:00.000"))
+        assertEquals(second, DeviceStore(file, slots).state.value.pending?.deviceId)
+    }
+
+    @Test
+    fun whichIdIsOnAirFollowsFromTheSavedState() {
+        val state = waiting().state.value
+        assertEquals(second, state.onAir(at("10:02:59.999")))
+        assertEquals(first, state.onAir(at("10:03:00.000")))
+        assertEquals(second, state.copy(status = DeviceStatus.REPLACED).onAir(at("11:00:00")))
+        assertEquals(second, state.copy(deviceId = null).onAir(at("11:00:00")))
+        assertEquals(first, state.cancelled().onAir(at("10:00:01")))
+        assertNull(DeviceState().onAir(at("10:00:01")))
+    }
+
+    /** The desktop said yes late: replaced reaches the old ID, then active reaches the new. */
+    @Test
+    fun aLateActiveStillArrives() {
+        val store = waiting()
+        val late = at("10:10:00")
+        assertEquals(first, store.state.value.onAir(late))
+        assertEquals(DeviceStatus.WAITING, store.state.value.shownStatus(null, late))
+
+        assertEquals(GattError.SUCCESS, store.write(first, status(first, keys(1), 3, 2)))
+        assertEquals(second, store.state.value.onAir(late))
+        assertEquals(DeviceStatus.REPLACED, store.state.value.shownStatus(null, late))
+        assertEquals(DeviceStatus.WAITING, store.state.value.shownStatus(null, at("10:02:00")))
+        assertNotNull(store.identityKey(second))
+
+        assertEquals(GattError.SUCCESS, store.write(second, status(second, keys(5), 1, 1)))
+        assertEquals(second, store.state.value.deviceId)
+        assertEquals(DeviceStatus.ACTIVE, store.state.value.status)
+        assertEquals(setOf(store.state.value.keySlot), slots.held.keys)
+    }
+
+    @Test
+    fun aSecondScanThatFailsEarlyLeavesThePendingKeys() {
+        val store = waiting()
+        val before = store.state.value
+        store.scanned("000000000002", scannedAt)
+        store.expireAttempt(at("10:05:00"))
+        assertEquals(before, store.state.value)
+        store.write(second, status(second, keys(5), 1, 1))
+        assertEquals(second, store.state.value.deviceId)
+    }
+
+    @Test
+    fun aLaterExchangeReplacesThePendingOne() {
+        val store = waiting()
+        store.scanned("000000000002", scannedAt)
+        assertTrue(store.exchanged("000000000002", keys(9)))
+        assertEquals("000000000002", store.state.value.pending?.deviceId)
+        assertEquals(first, store.state.value.deviceId)
+        assertNull(store.identityKey(second))
+        assertEquals(2, slots.held.size)
+    }
+
+    @Test
+    fun aLaterExchangeThatCannotBeSavedKeepsTheEarlierOne() {
+        val store = waiting()
+        val before = store.state.value
+        store.scanned("000000000002", scannedAt)
+        file.writeFails = true
+        assertFalse(store.exchanged("000000000002", keys(9)))
+        file.writeFails = false
+        assertEquals(before, store.state.value)
+        assertEquals(2, slots.held.size)
+        store.write(second, status(second, keys(5), 1, 1))
+        assertEquals(second, store.state.value.deviceId)
+    }
+
+    @Test
+    fun aRestartWhilePendingKeepsBothRegistrations() {
+        val store = waiting()
+        val reloaded = DeviceStore(file, slots)
+        assertEquals(store.state.value, reloaded.state.value)
+        assertNotNull(reloaded.identityKey(first))
+        assertNotNull(reloaded.identityKey(second))
+        reloaded.write(second, status(second, keys(5), 1, 1))
+        assertEquals(second, reloaded.state.value.deviceId)
+    }
+
+    @Test
+    fun aPendingIdIsKeptWhileItsKeysDoNotAnswer() {
+        val store = waiting()
+        val held = slots.held.toMap()
+        slots.held.clear()
+        assertEquals(second, DeviceStore(file, slots).state.value.pending?.deviceId)
+        slots.held.putAll(held)
+        assertNotNull(DeviceStore(file, slots).identityKey(second))
+    }
+
+    @Test
+    fun aStatusIsCheckedOnlyAgainstTheIdOnAir() {
+        val store = waiting()
+        val before = store.state.value
+        for (write in listOf(
+            second to status(second, keys(1), 1, 9),
+            first to status(second, keys(5), 1, 9),
+            second to status(first, keys(1), 3, 9),
+            null to status(first, keys(1), 3, 9),
+        )) assertEquals(GattError.SUCCESS, store.write(write.first, write.second))
+        assertEquals(before, store.state.value)
+    }
+
+    @Test
+    fun aSignedReplacedForThePendingIdOnlyMovesItsCounter() {
+        val store = waiting()
+        store.write(second, status(second, keys(5), 3, 4))
+        assertEquals(4L, store.state.value.pending?.statusCounter)
+        assertEquals(DeviceStatus.ACTIVE, store.state.value.status)
+    }
+
+    @Test
+    fun cancelDropsTheAttemptFirstAndThenThePendingOne() {
+        val store = waiting()
+        store.scanned("000000000002", scannedAt)
+        store.cancel()
+        assertNull(store.attempt.value)
+        assertEquals(second, store.state.value.pending?.deviceId)
+        store.cancel()
+        assertNull(store.state.value.pending)
+        assertEquals(setOf(store.state.value.keySlot), slots.held.keys)
+    }
+
+    @Test
+    fun anOldCounterAndAForgedTagChangeNothingAndAreAcknowledged() {
+        val store = registered()
+        val before = store.state.value
+        assertEquals(GattError.SUCCESS, store.write(first, status(first, keys(1), 3, 1)))
+        assertEquals(GattError.SUCCESS, store.write(first, status(first, keys(9), 3, 2)))
+        assertEquals(GattError.INVALID_ATTRIBUTE_LENGTH, store.write(first, ByteArray(2)))
+        assertEquals(GattError.INVALID_ATTRIBUTE_LENGTH, store.write(null, ByteArray(2)))
+        assertEquals(before, store.state.value)
+    }
+
+    @Test
+    fun aStatusThatCannotBeSavedIsAnErrorAndKeepsTheOldKeys() {
+        val store = waiting()
+        val before = store.state.value
+        file.writeFails = true
+        assertEquals(GattError.UNLIKELY_ERROR, store.write(second, status(second, keys(5), 1, 1)))
+        assertEquals(before, store.state.value)
+        assertEquals(2, slots.held.size)
+    }
+
+    @Test
+    fun aVersion1FileBecomesReplacedAndDoesNotBroadcast() {
+        file.content = """{"instanceId":"a1b2c3d4","deviceId":"$first","status":"active",""" +
+            """"broadcastEnabled":true,"registeredAt":"$scannedAt","statusAt":"$scannedAt"}"""
+        val store = DeviceStore(file, slots)
+        assertEquals(DeviceState(deviceId = first, status = DeviceStatus.REPLACED), store.state.value)
+        assertNull(store.identityKey(first))
+        assertFalse(file.content!!.contains("instanceId"))
+    }
+
+    @Test
+    fun aMissingOrCorruptFileStartsAfreshButAReadErrorDoesNot() {
+        for (text in listOf(null, "not json", """{"status":"odd","keys":"a"}""")) {
+            assertEquals(DeviceState(), DeviceStore(FakeFile(text), FakeSlots()).state.value)
+        }
+        val busy = FakeFile("saved").apply { readError = IOException("busy") }
+        assertThrows(IOException::class.java) { DeviceStore(busy, slots) }
+        assertEquals("saved", busy.content)
+    }
+
+    @Test
+    fun noKeyOrSecretReachesTheFile() {
+        registered()
+        assertFalse(file.content!!.contains("01".repeat(8)))
+    }
+
+    @Test
+    fun confirmationIsOverdueAfterTwoMinutesEitherWay() {
+        assertFalse(DeviceState.isConfirmationOverdue(scannedAt, at("10:02:00.000")))
+        assertTrue(DeviceState.isConfirmationOverdue(scannedAt, at("10:02:00.001")))
+        assertFalse(DeviceState.isRecent(scannedAt, at("09:00:00")))
+    }
+}
