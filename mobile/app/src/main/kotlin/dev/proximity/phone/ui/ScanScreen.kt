@@ -59,12 +59,11 @@ fun ScanScreen(onScanned: (QrPayload.Registration) -> Unit, onCancel: () -> Unit
         }
     }
 
-    val counterpart = stringResource(R.string.counterpart_name)
     Column(
         Modifier.fillMaxSize().safeDrawingPadding().padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text(stringResource(R.string.scan_instruction, counterpart), style = MaterialTheme.typography.titleMedium)
+        Text(stringResource(R.string.scan_instruction), style = MaterialTheme.typography.titleMedium)
 
         if (granted && !cameraFailed) {
             QrCamera(
@@ -85,7 +84,7 @@ fun ScanScreen(onScanned: (QrPayload.Registration) -> Unit, onCancel: () -> Unit
                 if (cameraFailed) {
                     Text(stringResource(R.string.camera_failed))
                 } else {
-                    Text(stringResource(R.string.explain_camera, counterpart))
+                    Text(stringResource(R.string.explain_camera))
                     MainButton(stringResource(R.string.allow_camera), { request.launch(Manifest.permission.CAMERA) })
                     if (denied) {
                         Text(stringResource(R.string.camera_denied))
@@ -95,7 +94,7 @@ fun ScanScreen(onScanned: (QrPayload.Registration) -> Unit, onCancel: () -> Unit
             }
         }
         if (showInvalid) {
-            Text(stringResource(R.string.scan_invalid, counterpart), color = MaterialTheme.colorScheme.error)
+            Text(stringResource(R.string.scan_invalid), color = MaterialTheme.colorScheme.error)
         }
         SecondButton(stringResource(R.string.cancel), onCancel)
     }

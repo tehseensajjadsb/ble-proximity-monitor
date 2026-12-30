@@ -214,6 +214,13 @@ whether one desktop hears 1000 phones in a room, and whether the code keeps
 changing through a long lock. If it stops changing, the desktop will show the
 phone as away.
 
+## Wording
+
+On 2026-12-30 the project owner asked for messages written for the person being
+registered, who does not run the desktop app. The screens speak of "your
+administrator" and of the phone's "signal", and do not name the desktop app. This
+departs from the words in spec sections 7 and 10.
+
 ## Info view
 
 **Info** on the status screen shows the IDs, the details the app can read about

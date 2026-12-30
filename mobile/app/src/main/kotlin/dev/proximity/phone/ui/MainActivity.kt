@@ -143,7 +143,7 @@ private fun App() {
             onDismissRequest = { explaining = false },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(stringResource(R.string.explain_bluetooth, stringResource(R.string.counterpart_name)))
+                    Text(stringResource(R.string.explain_bluetooth))
                     Text(stringResource(R.string.explain_notifications))
                 }
             },

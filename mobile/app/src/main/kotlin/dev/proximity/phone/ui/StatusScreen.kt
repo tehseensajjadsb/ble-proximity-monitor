@@ -111,7 +111,7 @@ private fun StatusCard(
     val needsAttention = status == DeviceStatus.REPLACED
     val icon = R.drawable.ic_warning.takeIf { needsAttention }
     ToneCard(statusTone(status), icon, stringResource(statusTitle(status))) {
-        Text(stringResource(statusMessage(status, broadcasting), stringResource(R.string.counterpart_name)))
+        Text(stringResource(statusMessage(status, broadcasting)))
         waiting?.number?.let {
             Text(stringResource(R.string.check_number), style = MaterialTheme.typography.titleMedium)
             Text(it, style = MaterialTheme.typography.displayLarge, fontFamily = FontFamily.Monospace)
@@ -166,7 +166,7 @@ private fun Warnings(conditions: Conditions, actions: StatusActions) {
     }
     if (conditions.bluetoothPermissionMissing) {
         Warning(
-            stringResource(R.string.explain_bluetooth, stringResource(R.string.counterpart_name)),
+            stringResource(R.string.explain_bluetooth),
             R.string.allow_nearby,
             actions.allowBluetooth,
         )

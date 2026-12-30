@@ -19,7 +19,7 @@ class StatusTextTest {
     @Test
     fun aRegisteredPhoneThatIsSilentDoesNotSayItIsBroadcasting() {
         assertEquals(
-            "This phone is registered, but is not broadcasting now.",
+            "You\\'re registered, but your phone is not sending its signal right now.",
             text(statusMessage(DeviceStatus.ACTIVE, broadcasting = false)),
         )
     }
@@ -27,10 +27,10 @@ class StatusTextTest {
     @Test
     fun everyStatusHasItsTitleAndMessage() {
         val table = mapOf(
-            DeviceStatus.UNREGISTERED to ("Not registered" to "Scan the code shown on your laptop."),
-            DeviceStatus.WAITING to ("Waiting for confirmation" to "Keep the phone near the laptop."),
-            DeviceStatus.ACTIVE to ("Registered" to "Broadcasting to nearby %1\$ss."),
-            DeviceStatus.REPLACED to ("No longer registered" to "This ID has been retired. Scan a new code to continue."),
+            DeviceStatus.UNREGISTERED to ("Not registered" to "Ask your administrator for a registration code, then scan it."),
+            DeviceStatus.WAITING to ("Waiting for approval" to "Stay close to your administrator\\'s computer."),
+            DeviceStatus.ACTIVE to ("Registered" to "You\\'re all set. Keep Bluetooth turned on."),
+            DeviceStatus.REPLACED to ("No longer registered" to "This registration is no longer valid. Ask your administrator for a new code."),
         )
         assertEquals(DeviceStatus.entries.toSet(), table.keys)
         for ((status, expected) in table) {

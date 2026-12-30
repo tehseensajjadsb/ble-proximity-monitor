@@ -1,51 +1,51 @@
 <resources>
-    <string name="channel_name">Broadcasting</string>
+    <string name="channel_name">Signal status</string>
 
     <string name="status_unregistered_title">Not registered</string>
-    <string name="status_unregistered_message">Scan the code shown on your laptop.</string>
-    <string name="status_waiting_title">Waiting for confirmation</string>
-    <string name="status_waiting_message">Keep the phone near the laptop.</string>
+    <string name="status_unregistered_message">Ask your administrator for a registration code, then scan it.</string>
+    <string name="status_waiting_title">Waiting for approval</string>
+    <string name="status_waiting_message">Stay close to your administrator\'s computer.</string>
     <string name="status_active_title">Registered</string>
-    <string name="status_active_message">Broadcasting to nearby %1$ss.</string>
-    <string name="status_active_silent_message">This phone is registered, but is not broadcasting now.</string>
+    <string name="status_active_message">You\'re all set. Keep Bluetooth turned on.</string>
+    <string name="status_active_silent_message">You\'re registered, but your phone is not sending its signal right now.</string>
     <string name="status_replaced_title">No longer registered</string>
-    <string name="status_replaced_message">This ID has been retired. Scan a new code to continue.</string>
+    <string name="status_replaced_message">This registration is no longer valid. Ask your administrator for a new code.</string>
     <string name="check_number">Check number</string>
-    <string name="check_number_compare">Compare it with the number on your laptop.</string>
-    <string name="check_number_lost">The check number is no longer available. If the laptop still shows one, choose Does not match there and scan a new code.</string>
+    <string name="check_number_compare">Show this to your administrator. It should match the number on their screen.</string>
+    <string name="check_number_lost">The check number can no longer be shown. Ask your administrator to choose Does not match, then scan a new code.</string>
     <string name="cancel_title">Cancel this registration?</string>
-    <string name="cancel_warning">If the laptop already says registered, this phone will have to be registered again.</string>
+    <string name="cancel_warning">If your administrator has already approved this phone, you will need to register again.</string>
     <string name="cancel_confirm">Cancel registration</string>
     <string name="cancel_keep">Keep waiting</string>
     <string name="cancel_not_saved">The registration could not be cancelled. Try again.</string>
-    <string name="status_received">Status received %1$s</string>
+    <string name="status_received">Last updated %1$s</string>
 
-    <string name="sending_title">Sending ID</string>
-    <string name="not_sending_title">Not sending ID</string>
-    <string name="broadcast_stopped">Broadcasting is stopped</string>
-    <string name="broadcast_starting">Broadcasting is starting</string>
-    <string name="broadcast_on">Broadcasting is on</string>
-    <string name="broadcast_retrying">Broadcasting is unavailable, retrying</string>
-    <string name="broadcast_bluetooth_off">Bluetooth is off. Turn it on to broadcast.</string>
-    <string name="broadcast_unsupported">This phone cannot broadcast</string>
-    <string name="broadcast_no_permission">Broadcasting needs Bluetooth permission</string>
+    <string name="sending_title">Signal on</string>
+    <string name="not_sending_title">Signal off</string>
+    <string name="broadcast_stopped">Your phone is not sending its signal.</string>
+    <string name="broadcast_starting">Starting the signal…</string>
+    <string name="broadcast_on">Your phone is sending its signal.</string>
+    <string name="broadcast_retrying">The signal is unavailable. Trying again.</string>
+    <string name="broadcast_bluetooth_off">Turn on Bluetooth to send the signal.</string>
+    <string name="broadcast_unsupported">This phone cannot send the signal.</string>
+    <string name="broadcast_no_permission">Allow Nearby devices to send the signal.</string>
 
-    <string name="broadcast_no_keys">This phone\'s keys are missing. Scan a new code.</string>
+    <string name="broadcast_no_keys">This registration is incomplete. Ask your administrator for a new code.</string>
 
-    <string name="explain_bluetooth">The Nearby devices permission lets this phone broadcast its ID and receive its status from %1$s.</string>
-    <string name="explain_notifications">The notification permission lets the app show that it is broadcasting.</string>
-    <string name="permission_denied">Bluetooth permission was not given. Allow Nearby devices in the system settings.</string>
+    <string name="explain_bluetooth">The Nearby devices permission lets your phone send its signal and receive its registration status.</string>
+    <string name="explain_notifications">The notification permission lets the app show when the signal is on.</string>
+    <string name="permission_denied">Nearby devices permission was not allowed. Turn it on in the system settings.</string>
     <string name="open_settings">Open settings</string>
     <string name="info">Info</string>
     <string name="back">Back</string>
     <string name="info_log">Activity log</string>
-    <string name="broadcast_refused">Android stopped broadcasting. Open the app to start it again.</string>
+    <string name="broadcast_refused">Android stopped the signal. Open the app to start it again.</string>
     <string name="state_unreadable">The saved data cannot be read. Close the app and open it again.</string>
 
-    <string name="scan_instruction">Open %1$s on your laptop and scan its QR code.</string>
+    <string name="scan_instruction">Scan the registration code your administrator shows you.</string>
     <string name="scan_new_code">Scan new code</string>
-    <string name="scan_invalid">That is not a code from %1$s.</string>
-    <string name="explain_camera">The camera permission lets this phone read the QR code shown by %1$s.</string>
+    <string name="scan_invalid">That is not a registration code.</string>
+    <string name="explain_camera">The camera permission lets you scan the registration code.</string>
     <string name="allow_camera">Allow camera</string>
     <string name="camera_denied">Camera permission was not given. Allow it in the system settings.</string>
     <string name="camera_failed">The camera could not be started.</string>
@@ -54,12 +54,12 @@
 
     <string name="warning_bluetooth_off">Bluetooth is off.</string>
     <string name="warning_bluetooth_permission">The Nearby devices permission is missing.</string>
-    <string name="warning_notification_permission">Notifications are not allowed. The notification permission lets the app show that it is broadcasting.</string>
-    <string name="warning_battery">Battery optimisation is on for this app, so broadcasting may be interrupted.</string>
+    <string name="warning_notification_permission">Notifications are not allowed. They show you when the signal is on.</string>
+    <string name="warning_battery">Battery optimisation is on for this app, so the signal may stop while the phone is locked.</string>
 
-    <string name="confirmation_overdue">Not confirmed yet. Keep the phone near the laptop, or scan a new code.</string>
-    <string name="replace_title">Replace this phone\'s ID?</string>
-    <string name="replace_message">This phone already has an ID. It will broadcast the new one instead.</string>
+    <string name="confirmation_overdue">Not approved yet. Stay close to your administrator\'s computer, or ask for a new code.</string>
+    <string name="replace_title">Register this phone again?</string>
+    <string name="replace_message">This phone has been registered before. The new code replaces that registration once it is approved.</string>
     <string name="replace_confirm">Replace</string>
     <string name="continue_button">Continue</string>
     <string name="register_not_saved">The new code could not be saved. Scan it again.</string>
@@ -67,7 +67,7 @@
     <string name="turn_on">Open Bluetooth settings</string>
     <string name="allow_nearby">Allow nearby devices</string>
     <string name="allow_notifications">Allow notifications</string>
-    <string name="battery_title">Keep broadcasting in the background</string>
+    <string name="battery_title">Keep the signal on in the background</string>
     <string name="battery_explain">Battery optimisation can stop %1$s while the phone is locked.</string>
     <string name="battery_allow">Allow in background</string>
     <string name="battery_done">%1$s is exempt from battery optimisation.</string>

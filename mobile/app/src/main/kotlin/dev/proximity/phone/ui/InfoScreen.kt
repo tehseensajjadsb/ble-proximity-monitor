@@ -147,8 +147,8 @@ private fun Context.facts(state: DeviceState, frame: String?, status: String, ra
     return listOf(
         "Identity" to listOf(
             "Device ID" to (state.deviceId ?: "\u2013"),
-            "New ID waiting" to (state.pending?.deviceId ?: "\u2013"),
-            "Broadcast UUID" to (frame ?: "\u2013"),
+            "New ID awaiting approval" to (state.pending?.deviceId ?: "\u2013"),
+            "Signal code" to (frame ?: "\u2013"),
         ),
         "Registration" to listOf(
             "Status" to status,
@@ -156,9 +156,9 @@ private fun Context.facts(state: DeviceState, frame: String?, status: String, ra
             "Status received" to time(state.statusAt),
         ),
         "Bluetooth" to listOf(
-            "Broadcasting" to radio,
+            "Signal" to radio,
             "Bluetooth on" to read { yesNo(adapter.isEnabled) },
-            "Can advertise" to read {
+            "Can send a signal" to read {
                 if (adapter.isEnabled) yesNo(adapter.bluetoothLeAdvertiser != null) else "Unknown while Bluetooth is off"
             },
         ),
