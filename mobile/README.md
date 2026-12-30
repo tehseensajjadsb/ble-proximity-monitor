@@ -149,7 +149,7 @@ hours. A run without failures does not exercise the wake lock or the retry code.
 
 ## Protocol version 2
 
-The app speaks version 2 only (milestones 1 to 3 of the version 2 work), so it
+The app speaks version 2 only (milestones 1 to 4 of the version 2 work), so it
 needs a desktop that does too. A version 1 registration becomes "No longer
 registered" on upgrade and needs a new code.
 
