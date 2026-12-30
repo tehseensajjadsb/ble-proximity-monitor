@@ -183,7 +183,7 @@ Rules:
 - **Does not match**, cancelling, or 2 minutes passing discards the ID, `S` and all keys. A new attempt needs a new QR code.
 - The phone **keeps its old ID and keys** until it receives a valid signed `active` for the new one.
 - Before step 7, a registration that is 3 minutes old is discarded.
-- From step 7 the new ID and keys are saved, and are discarded only when a later scan also reaches step 7, by the user cancelling, or when either signed status makes the new ID current. A timer never discards them. A later scan that fails before step 7 leaves them as they were.
+- From step 7 the new ID and keys are saved, and are discarded only when a later scan also reaches step 7, or by the user cancelling. A timer never discards them. A later scan that fails before step 7 leaves them as they were.
 - While both are held, the phone broadcasts the **new** ID if its scan is less than 3 minutes old, or it has no old ID, or its old ID has received a valid signed `replaced`. Otherwise it broadcasts the **old** ID. This is worked out from saved state, so that it survives a restart.
 - The phone starts sending identity frames for the new ID at step 7. The desktop does not log them before step 9.
 - `C` comes first so that an attacker in the middle cannot search for keys that give the same check number. Do not change the order.
