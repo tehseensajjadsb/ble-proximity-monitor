@@ -94,30 +94,38 @@ class DeviceStore(private val file: StateFile, private val keys: KeySlots) {
 
     /**
      * A write to the status characteristic, returning the ATT result to answer with. It is
-     * checked against the key and counter of the ID that the saved state puts on air at [now].
+     * checked against every ID held, whichever one is on air: a status can arrive just after
+     * the phone has changed over (section 4.6).
      */
     @Synchronized
     fun receive(preparedWrite: Boolean, offset: Int, value: ByteArray, now: String): Int {
         SignedStatus.shapeError(preparedWrite, offset, value)?.let { return it }
         val state = mutableState.value
-        val onAir = state.onAir(Instant.parse(now)) ?: return GattError.SUCCESS
-        val pending = state.pending?.takeIf { it.deviceId == onAir }
-        val id = pending?.deviceId ?: onAir
-        // The write is for an ID of ours, so a key fault must not look like delivery.
-        val key = keys.status(pending?.keySlot ?: state.keySlot) ?: return GattError.UNLIKELY_ERROR
-        val counter = pending?.statusCounter ?: state.statusCounter
-        val result = SignedStatus.evaluate(preparedWrite, offset, value, id, key, counter)
-        if (result == SignedStatus.Unverifiable) return GattError.UNLIKELY_ERROR
-        if (result !is SignedStatus.Accepted) return GattError.SUCCESS
-        val status = when (result.status) {
-            SignedMasterStatus.ACTIVE -> DeviceStatus.ACTIVE
-            SignedMasterStatus.REPLACED -> DeviceStatus.REPLACED
+        var unverified = false
+        fun check(id: String, slot: KeySlot, counter: Long): SignedStatus.Accepted? {
+            val result = keys.status(slot)
+                ?.let { SignedStatus.evaluate(preparedWrite, offset, value, id, it, counter) }
+            if (result == null || result == SignedStatus.Unverifiable) unverified = true
+            return result as? SignedStatus.Accepted
         }
-        return if (pending != null) {
-            settle(status, result.counter, now)
-        } else {
-            answer(publish(state.copy(status = status, statusAt = now, statusCounter = result.counter)))
+        state.pending?.let { pending ->
+            check(pending.deviceId, pending.keySlot, pending.statusCounter)?.let {
+                return settle(it.status.asDeviceStatus(), it.counter, now)
+            }
         }
+        state.deviceId?.let { id ->
+            check(id, state.keySlot, state.statusCounter)?.let {
+                val next = state.copy(status = it.status.asDeviceStatus(), statusAt = now, statusCounter = it.counter)
+                return answer(publish(next))
+            }
+        }
+        // The write may be for an ID of ours, so a key fault must not look like delivery.
+        return if (unverified) GattError.UNLIKELY_ERROR else GattError.SUCCESS
+    }
+
+    private fun SignedMasterStatus.asDeviceStatus() = when (this) {
+        SignedMasterStatus.ACTIVE -> DeviceStatus.ACTIVE
+        SignedMasterStatus.REPLACED -> DeviceStatus.REPLACED
     }
 
     private fun settle(status: DeviceStatus, counter: Long, now: String): Int {

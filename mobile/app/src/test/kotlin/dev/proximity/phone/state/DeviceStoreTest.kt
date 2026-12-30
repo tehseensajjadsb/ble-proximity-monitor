@@ -36,6 +36,7 @@ class DeviceStoreTest {
 
         /** The keys can be fetched but not used, as a failing Keystore may behave. */
         var unusable = false
+        val broken = mutableSetOf<KeySlot>()
 
         override fun put(slot: KeySlot, keys: DeviceKeys): Boolean {
             held[slot] = keys
@@ -45,7 +46,7 @@ class DeviceStoreTest {
         override fun adv(slot: KeySlot) = held[slot]?.let { Hmac.of(it.adv) }
 
         override fun status(slot: KeySlot) =
-            held[slot]?.let { if (unusable) Hmac { null } else Hmac.of(it.status) }
+            held[slot]?.let { if (unusable || slot in broken) Hmac { null } else Hmac.of(it.status) }
 
         override fun delete(slot: KeySlot) {
             held.remove(slot)
@@ -236,15 +237,50 @@ class DeviceStoreTest {
         assertEquals(second, store.state.value.deviceId)
     }
 
+    /** Heard at 2:59 and written at 3:02: the old ID is back on air by then. */
     @Test
-    fun aStatusIsCheckedOnlyAgainstTheIdOnAir() {
+    fun anActiveForTheNewIdArrivesWhileTheOldOneIsOnAir() {
+        val store = waiting()
+        assertEquals(first, store.state.value.onAir(at("10:03:02")))
+        assertEquals(GattError.SUCCESS, store.write(status(second, keys(5), 1, 1), "10:03:02"))
+        assertEquals(second, store.state.value.deviceId)
+        assertEquals(DeviceStatus.ACTIVE, store.state.value.status)
+    }
+
+    @Test
+    fun aReplacedForTheOldIdArrivesWhileTheNewOneIsOnAir() {
+        val store = waiting()
+        assertEquals(GattError.SUCCESS, store.write(status(first, keys(1), 3, 2)))
+        assertEquals(DeviceStatus.REPLACED, store.state.value.status)
+        assertEquals(second, store.state.value.pending?.deviceId)
+        assertEquals(2, slots.held.size)
+    }
+
+    @Test
+    fun oneUnusableKeyMattersOnlyIfTheOtherDoesNotAccept() {
+        val store = waiting()
+        val pending = store.state.value.pending!!.keySlot
+        slots.broken += store.state.value.keySlot
+        assertEquals(GattError.UNLIKELY_ERROR, store.write(status(first, keys(1), 3, 2)))
+        slots.broken.clear()
+        slots.broken += pending
+        assertEquals(GattError.SUCCESS, store.write(status(first, keys(1), 3, 2)))
+        assertEquals(GattError.UNLIKELY_ERROR, store.write(status(second, keys(5), 1, 1)))
+        slots.broken.clear()
+        slots.broken += store.state.value.keySlot
+        assertEquals(GattError.SUCCESS, store.write(status(second, keys(5), 1, 1)))
+        assertEquals(second, store.state.value.deviceId)
+    }
+
+    @Test
+    fun aStatusSignedForNeitherIdChangesNothingAndIsAcknowledged() {
         val store = waiting()
         val before = store.state.value
-        for ((time, value) in listOf(
-            "10:00:10" to status(second, keys(1), 1, 9),
-            "10:00:10" to status(first, keys(1), 3, 9),
-            "10:10:00" to status(second, keys(5), 1, 9),
-        )) assertEquals(GattError.SUCCESS, store.write(value, time))
+        for (value in listOf(
+            status(second, keys(1), 1, 9),
+            status(first, keys(5), 3, 9),
+            status(first, keys(1), 3, 1),
+        )) assertEquals(GattError.SUCCESS, store.write(value))
         assertEquals(before, store.state.value)
     }
 
