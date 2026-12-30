@@ -183,12 +183,15 @@ Rules:
 - **Does not match**, cancelling, or 2 minutes passing discards the ID, `S` and all keys. A new attempt needs a new QR code.
 - The phone **keeps its old ID and keys** until it receives a valid signed `active` for the new one.
 - Before step 7, a registration that is 3 minutes old is discarded.
-- From step 7 the new ID and keys are saved, and are discarded only when a later scan also reaches step 7, or by the user cancelling. A timer never discards them. A later scan that fails before step 7 leaves them as they were.
+- From step 7 the new ID and keys are saved, and are discarded only when a later scan also reaches step 7, by the user cancelling, or when either signed status makes the new ID current. A timer never discards them. A later scan that fails before step 7 leaves them as they were.
 - While both are held, the phone broadcasts the **new** ID if its scan is less than 3 minutes old, or it has no old ID, or its old ID has received a valid signed `replaced`. Otherwise it broadcasts the **old** ID. This is worked out from saved state, so that it survives a restart.
 - The phone starts sending identity frames for the new ID at step 7. The desktop does not log them before step 9.
 - `C` comes first so that an attacker in the middle cannot search for keys that give the same check number. Do not change the order.
 - The phone answers step 3 once per attempt, across all connections. Any further write is refused and changes nothing.
 - After step 7 the desktop accepts no other phone for that ID.
+- A valid signed `replaced` for the new ID also makes it the current one, with the status `replaced`. The old ID and keys are then deleted.
+- The phone reaches step 7 only when the last byte of the step 5 value has been read. If the connection ends before that, it starts again with new keys and a new pairing frame, while the scan is less than 3 minutes old.
+- Scanning the code of the ID that is already pending starts a new attempt for it. The saved keys stay until that attempt reaches step 7.
 
 ### 4.6 Status (master to phone)
 

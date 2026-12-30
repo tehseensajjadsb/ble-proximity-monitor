@@ -64,3 +64,32 @@ And add to its rules:
 **Limit:** until the phone comes back within range, the desktop shows that user as Away.
 
 **Alternative considered:** the desktop agent suggested that the phone takes turns broadcasting both IDs. It also works, but it halves how often each ID is heard, which matters with 1000 phones.
+
+---
+
+# Further corrections: C and D (approved)
+
+Status: **approved by the project owner on 2026-12-30** and copied into both specs, which take precedence.
+
+No message, key, code or test vector changes. Both are changes for the phone only.
+
+## C. The new ID is retired before the phone hears that it was active
+
+**Problem, found by the phone agent.** After **Matches**, the operator blocks the new ID, or registers the user again, before `active` arrives. The phone then receives a signed `replaced` for an ID it is still waiting on, and no rule says what to do. It waits until the user cancels.
+
+**Fix.** The desktop can only sign for an ID that it activated, so the old ID has been retired as well. Section 4.5, both specs, add:
+
+> - A valid signed `replaced` for the new ID also makes it the current one, with the status `replaced`. The old ID and keys are then deleted.
+
+The phone then shows "No longer registered" and asks for a new code.
+
+## D. The connection drops during the key exchange
+
+**Problem, found in review.** If the link fails after step 3 but before the desktop has read all of step 5, the phone may already count the exchange as done and send identity frames. The desktop is still waiting for a pairing frame, so the registration cannot finish, although its code is still valid.
+
+**Fix.** Section 4.5, both specs, add:
+
+> - The phone reaches step 7 only when the last byte of the step 5 value has been read. If the connection ends before that, it starts again with new keys and a new pairing frame, while the scan is less than 3 minutes old.
+> - Scanning the code of the ID that is already pending starts a new attempt for it. The saved keys stay until that attempt reaches step 7.
+
+The second rule covers the case where the very last reply is lost on the way.
