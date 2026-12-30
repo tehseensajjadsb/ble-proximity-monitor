@@ -132,7 +132,7 @@ Both frames are 16 bytes, sent as one 128-bit service UUID, broadcast as describ
 2. Accept the code for the current slot, the one before or the one after.
 3. Reject a slot older than the newest already accepted for that device. Save that slot in the database.
 4. A frame with a wrong code never changes presence, status or history. It creates no conflict and no delivery record.
-5. If a wrong code matches a slot within 24 hours either way, show "Phone clock is wrong" for that user, unless a valid code was heard in the last minute; then treat it as rule 6 does. Check this at most once a minute per device.
+5. If a wrong code matches a slot within 24 hours either way, show "Phone clock is wrong" for that user, unless a valid code was heard in the last minute; then treat it as rule 6 does. Check this at most once a minute per device. A code from a slot that is not newer than the newest one accepted for that device is not a wrong clock. Treat it as rule 6 does.
 6. If other wrong codes for one ID continue for a minute, write one alert, "Invalid broadcasts using this ID", at most every 10 minutes.
 7. Cache the three valid codes per device, so that a sighting normally costs a comparison and not an HMAC.
 
@@ -207,6 +207,7 @@ Rules:
 - The desktop saves an increased counter **before** each send, including retries.
 - The phone accepts only a correct tag and a counter higher than the last accepted one. It saves the counter with the status.
 - A write with a wrong tag or an old counter is acknowledged and ignored, so that it tells an attacker nothing. A wrong length gets error `0x0D`.
+- While the phone holds two IDs, it checks a status against the keys of both, whichever one it is broadcasting. If neither accepts it and one of the keys could not be used, it answers with error `0x0E`, so that the desktop tries again.
 - The keys of a blacklisted device are kept, so that `replaced` can still be signed.
 
 **Delivery:**

@@ -93,3 +93,29 @@ The phone then shows "No longer registered" and asks for a new code.
 > - Scanning the code of the ID that is already pending starts a new attempt for it. The saved keys stay until that attempt reaches step 7.
 
 The second rule covers the case where the very last reply is lost on the way.
+
+---
+
+# Further corrections: E and F (approved)
+
+Status: **approved by the project owner on 2026-12-30** and copied into both specs, which take precedence.
+
+No message, key, code or test vector changes. E is a change for the phone, F for the desktop.
+
+## E. A status that arrives just as the phone changes ID is lost
+
+**Problem, found in review and reproduced in the simulator.** The desktop hears the new ID and connects to send `active`. Before the write arrives, the scan becomes 3 minutes old and the phone goes back to its old ID. The phone checks the status against the old ID only, ignores it, and still acknowledges it. The desktop records it as delivered and never sends it again. The phone then never learns that it is registered.
+
+**Fix.** Section 4.6, both specs, add:
+
+> - While the phone holds two IDs, it checks a status against the keys of both, whichever one it is broadcasting. If neither accepts it and one of the keys could not be used, it answers with error `0x0E`, so that the desktop tries again.
+
+## F. An expired copy is shown as a wrong clock
+
+**Problem, found by the desktop agent and reproduced in review.** When a copied broadcast expires and the real phone is away, the live view shows "Phone clock is wrong" and no alert is written.
+
+**Fix.** Section 4.3, both specs, add to rule 5:
+
+> A code from a slot that is not newer than the newest one accepted for that device is not a wrong clock. Treat it as rule 6 does.
+
+A phone whose clock is set back after registration then gives the "Invalid broadcasts" alert until its clock passes the last accepted slot. A code copied while the desktop could not hear the phone can still look like a wrong clock.
